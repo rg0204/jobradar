@@ -49,3 +49,19 @@ sources:
     include_keywords: *jobwords
     kind: govt
     enabled: false   # mostly JavaScript; plain HTML scraping finds little
+
+  # Rajasthan (used by the rajasthan channel; harmless for others)
+  - name: RSSB - Advertisements
+    type: html
+    url: https://rssb.rajasthan.gov.in/advertisements
+    link_selector: a
+    include_keywords: *jobwords
+    kind: govt
+    fetch_detail: true
+
+  - name: RPSC - Recruitment Advertisement
+    type: html
+    url: https://rpsc.rajasthan.gov.in/advertisements
+    link_selector: a
+    include_keywords: *jobwords
+    kind: govt

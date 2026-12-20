@@ -45,6 +45,24 @@ To run it every morning, use cron (Linux/Mac) or Task Scheduler (Windows):
 30 7 * * * cd /path/to/jobradar && python -m jobradar run >> data/run.log 2>&1
 ```
 
+## Channels (one config per Instagram account)
+
+Each channel is a file in `config/channels/` that overrides `config/settings.yaml`.
+`rajasthan.yaml` is the first one: Rajasthan jobs first, then All-India ones, in Hinglish,
+with a maroon/saffron look and an arch frame.
+
+```bash
+python -m jobradar run --channel rajasthan
+```
+
+To add a channel (another state, or a different language), copy `rajasthan.yaml` and change:
+- `reel.state`: the state whose jobs come first, or remove it to group jobs by qualification
+- `reel.style`: `hindi` (Devanagari) or `hinglish` (Roman letters)
+- `design`: handle, badge text, colours, `arch`
+
+Each reel shows a "X din baaki" badge worked out from the real last date. It turns red at
+5 days or less. The count is from the day the reel is made, so post it the same day.
+
 ## Why there is a manual check before publishing
 
 One wrong last date or a fake notice can lose the channel's trust. So:

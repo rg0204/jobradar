@@ -85,10 +85,20 @@ def score_job(job: dict, audience: dict, trends: list[str], today: date | None =
     return round(score, 2)
 
 
-def pick_reel_jobs(jobs: list[dict], max_jobs: int = 5) -> tuple[str, list[dict]]:
-    """Group the best unused jobs into one themed reel, e.g. all '12th pass' jobs."""
+def pick_reel_jobs(jobs: list[dict], max_jobs: int = 5, state: str | None = None) -> tuple[str, list[dict]]:
+    """Pick the best unused jobs for one reel.
+
+    With a state (a state channel, e.g. Rajasthan): that state's jobs first, then
+    All-India jobs its people can also apply for. Theme = the state.
+    Without: group by qualification, e.g. all '12th pass' jobs.
+    """
     fresh = [j for j in jobs if j["score"] > 0 and not j["used_in_reel"]]
     fresh.sort(key=lambda j: j["score"], reverse=True)
+    if state:
+        local = [j for j in fresh if state in (j.get("states") or [])]
+        national = [j for j in fresh if "All India" in (j.get("states") or [])]
+        picked = (local + national)[:max_jobs]
+        return (state, picked) if picked else ("", [])
     if not fresh:
         return "", []
     by_qual: dict[str, list[dict]] = {}

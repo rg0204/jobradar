@@ -1,0 +1,27 @@
+# Rajasthan channel: overrides config/settings.yaml.
+# Use with: python -m jobradar run --channel rajasthan
+audience:
+  states: [Rajasthan]
+  qualifications: [10th, 12th, ITI, Diploma, Graduate, BCom]
+  job_types: [govt, psu, contract, apprentice]
+
+reel:
+  state: Rajasthan        # reel shows Rajasthan jobs first, then All-India jobs
+  style: hinglish         # hindi | hinglish
+  max_jobs: 4
+  voice: en-IN-Neural2-B  # Indian-English voice reads Roman-script Hinglish better than a Hindi voice
+
+design:
+  channel: "@your_rajasthan_handle"
+  badge: "RAJASTHAN JOB ALERT"
+  bg_top: "#4A0E1A"       # maroon, sand and saffron: a Rajasthani palette
+  bg_bottom: "#7A1F2B"
+  accent: "#FFB627"
+  ok: "#FFE8B0"
+  urgent: "#FF4D4D"
+  muted: "#F3D9C4"
+  card: "#FFFFFF1F"
+  arch: true              # jharokha-style arch frame
+
+trends:
+  seeds: ["rajasthan job", "rajasthan sarkari naukri", "rssb vacancy", "rajasthan contract job"]

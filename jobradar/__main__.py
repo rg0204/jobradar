@@ -1,6 +1,7 @@
 """JobRadar command line.
 
   python -m jobradar run            collect -> tag -> rank -> make 1 reel (draft)
+  add --channel NAME to use config/channels/NAME.yaml (e.g. --channel rajasthan)
   python -m jobradar collect        step 1 only
   python -m jobradar import FILE    add jobs by hand from a CSV (title,url,...)
   python -m jobradar tag            step 2
@@ -39,6 +40,23 @@ def load_yaml(name: str) -> dict:
     return yaml.safe_load((ROOT / "config" / name).read_text()) or {}
 
 
+def merge(base: dict, over: dict) -> dict:
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def load_settings(channel: str | None) -> dict:
+    settings = load_yaml("settings.yaml")
+    if channel:
+        path = ROOT / "config" / "channels" / f"{channel}.yaml"
+        if not path.exists():
+            sys.exit(f"no channel config at {path}")
+        settings = merge(settings, yaml.safe_load(path.read_text()) or {})
+    return settings
+
+
 def manual_trends() -> list[str]:
     path = ROOT / "config" / "trends.txt"
     return [l for l in path.read_text().splitlines() if l.strip() and not l.startswith("#")] if path.exists() else []
@@ -69,15 +87,16 @@ def cmd_rank(conn, settings, show: int = 10):
         print(f"  {j['score']:5.1f}  {j['title'][:70]}  | {','.join(j['qualifications'])} | last {j['last_date'] or '?'}")
 
 
-def cmd_make(conn, settings):
+def cmd_make(conn, settings, channel: str | None = None):
     reel_cfg = settings.get("reel", {})
-    theme, jobs = rank.pick_reel_jobs(db.all_jobs(conn), reel_cfg.get("max_jobs", 5))
+    state = reel_cfg.get("state")
+    theme, jobs = rank.pick_reel_jobs(db.all_jobs(conn), reel_cfg.get("max_jobs", 5), state=state)
     if not jobs:
         print("  no unused jobs with a positive score; run collect/tag/rank first")
         return None
-    data = script.write_script(theme, jobs, reel_cfg.get("language", "Hindi (Devanagari script)"))
+    data = script.write_script(theme, jobs, reel_cfg.get("style", "hindi"), is_state=bool(state))
     rid = db.insert_reel(conn, theme, [j["id"] for j in jobs], data)
-    out_dir = OUT / f"reel_{rid:04d}_{date.today().isoformat()}"
+    out_dir = OUT / f"reel_{rid:04d}_{channel or 'main'}_{date.today().isoformat()}"
     video = produce.render_reel(data, out_dir, settings.get("design"), reel_cfg.get("voice", "hi-IN-Neural2-A"),
                                 reel_cfg.get("music"))
     (out_dir / "caption.txt").write_text(data["caption"], encoding="utf-8")
@@ -113,15 +132,16 @@ def main(argv=None):
                                        "approve", "reject", "publish"])
     p.add_argument("arg", nargs="?", help="CSV path for import, reel id for approve/reject")
     p.add_argument("--db", default=str(db.DEFAULT_DB))
+    p.add_argument("--channel", help="channel config in config/channels/, e.g. rajasthan")
     a = p.parse_args(argv)
     conn = db.connect(a.db)
-    settings = load_yaml("settings.yaml")
+    settings = load_settings(a.channel)
 
     if a.command == "run":
         print("1. collect"); cmd_collect(conn, settings)
         print("2. tag"); cmd_tag(conn, settings)
         print("3. rank"); cmd_rank(conn, settings, show=5)
-        print("4-5. script + video"); cmd_make(conn, settings)
+        print("4-5. script + video"); cmd_make(conn, settings, a.channel)
     elif a.command == "collect":
         cmd_collect(conn, settings)
     elif a.command == "import":
@@ -133,7 +153,7 @@ def main(argv=None):
     elif a.command == "rank":
         cmd_rank(conn, settings)
     elif a.command == "make":
-        cmd_make(conn, settings)
+        cmd_make(conn, settings, a.channel)
     elif a.command == "list":
         cmd_list(conn)
     elif a.command in ("approve", "reject"):
