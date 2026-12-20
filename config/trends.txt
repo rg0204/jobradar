@@ -1,0 +1,10 @@
+# One keyword per line. Jobs whose title contains one get a boost.
+# Update this from what you see trending on Instagram/YouTube search.
+railway
+police
+anganwadi
+bank
+postal
+army
+apprentice
+data entry

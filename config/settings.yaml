@@ -1,0 +1,24 @@
+# Who the channel is for. Jobs matching these get ranked higher.
+audience:
+  qualifications: [10th, 12th, ITI, Diploma, Graduate, BCom]
+  states: []                     # e.g. [Uttar Pradesh, Bihar]; empty = all of India
+  job_types: [govt, psu, contract, apprentice]
+
+reel:
+  max_jobs: 5                    # jobs per reel
+  language: "Hindi (Devanagari script)"
+  voice: hi-IN-Neural2-A         # Google TTS voice; hi-IN-Neural2-B is a male voice
+  music: null                    # path to a royalty-free MP3, or null
+
+design:
+  channel: "@your_channel"
+  bg_top: "#0B1F3A"
+  bg_bottom: "#12355B"
+  accent: "#FFC93C"
+
+trends:
+  seeds: ["sarkari naukri", "10th pass job", "12th pass job", "contract job", "railway job"]
+  use_autocomplete: true         # Google/YouTube suggestions; turn off if blocked
+
+collect:
+  delay_seconds: 2               # wait between requests to each site

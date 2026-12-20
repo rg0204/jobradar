@@ -1,0 +1,51 @@
+# type: rss  -> url is an RSS/Atom feed
+# type: html -> url is a page; every <a> matching link_selector whose text contains one of
+#               include_keywords becomes a job. "a" + keywords works on most pages.
+# kind: govt | psu | private | news   (helps the tagger)
+# fetch_detail: true -> also open each job's page to find last date / salary / qualification
+#
+# NOTE: these URLs and selectors were written without live access to the sites.
+# The first `collect` run prints how many jobs each one gave; fix or disable the ones at 0.
+
+keywords: &jobwords [recruitment, vacancy, vacancies, notification, advt, advertisement,
+                     bharti, apprentice, engagement, contract, walk-in, walk in, posts]
+
+sources:
+  - name: UPSC - What's New
+    type: html
+    url: https://www.upsc.gov.in/whats-new
+    link_selector: a
+    include_keywords: *jobwords
+    kind: govt
+
+  # SSC and other gov sites may refuse connections from outside India; run from an Indian connection.
+  - name: SSC - Notices
+    type: html
+    url: https://ssc.gov.in/
+    link_selector: a
+    include_keywords: *jobwords
+    kind: govt
+
+  - name: Employment News
+    type: html
+    url: https://www.employmentnews.gov.in/
+    link_selector: a
+    include_keywords: *jobwords
+    kind: govt
+    enabled: false   # Dec 2026: the site's HTTPS certificate didn't match its name; re-check later
+
+  - name: CPPP - manpower tenders
+    type: html
+    url: https://eprocure.gov.in/eprocure/app?page=FrontEndLatestActiveTenders&service=page
+    link_selector: a
+    include_keywords: [manpower, outsourc, housekeeping, security guard, data entry, driver]
+    kind: contract
+
+  # Examples to fill in: add the careers pages your audience cares about.
+  - name: NCS portal
+    type: html
+    url: https://www.ncs.gov.in/
+    link_selector: a
+    include_keywords: *jobwords
+    kind: govt
+    enabled: false   # mostly JavaScript; plain HTML scraping finds little
