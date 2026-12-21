@@ -68,3 +68,29 @@ def test_fit_line_always_fits_one_line():
     line = produce.fit_line(draw, text, f, 860)
     assert line.endswith("…") and draw.textlength(line, font=f) <= 860
     assert produce.fit_line(draw, "Short", f, 860) == "Short"
+
+
+def test_card_lines_and_stickers_become_layers(tmp_path, monkeypatch):
+    conn = updates.connect(tmp_path / "t.db")
+    load(conn, monkeypatch)
+    data = updates.write_script("Rajasthan", updates.pick(conn, 2, 7, today=TODAY), "hinglish", today=TODAY)
+    layered = {}
+    base = produce.render_slides(data, {"arch": True}, layered=layered)
+    full = produce.render_slides(data, {"arch": True})
+    assert set(layered) == {1, 2}
+    kinds = [k for k, _ in layered[1].items]
+    assert kinds.count("line") >= 1 and kinds[-1] in ("line", "sticker")
+    # lines are left off the base image and drawn when not animated
+    assert base[1].tobytes() != full[1].tobytes()
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
+def test_reel_audio_is_loud_and_has_music(tmp_path, monkeypatch):
+    conn = updates.connect(tmp_path / "t.db")
+    load(conn, monkeypatch)
+    data = updates.write_script("Rajasthan", updates.pick(conn, 2, 7, today=TODAY), "hinglish", today=TODAY)
+    video = produce.render_reel(data, tmp_path / "reel", {"arch": True}, voice_provider="none", music="builtin")
+    out = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(video), "-af", "ebur128=framelog=quiet", "-f", "null", "-"],
+                         capture_output=True, text=True).stderr
+    lufs = float(out.split("I:")[-1].split("LUFS")[0])
+    assert -17 < lufs < -11  # close to Instagram's -14

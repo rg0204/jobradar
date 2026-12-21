@@ -89,6 +89,12 @@ Each reel shows a "X din baaki" badge worked out from the real last date. It tur
 - When a notice links an official PDF, the top of its first page appears on the slide as a paper
   card that rises into view, so viewers see the real document. Turn off with
   `design.notice_pictures: false`. The picture is downloaded when the reel is made.
+- **Countdown:** items run from #n down to #1, so the biggest comes last; the hook teases it
+  ("Wait for #1: Cut-off jaari!") and the voice counts down. Turn off per call with `countdown=False`.
+- **Builds up:** on each slide the card lines and a sticker (salary, NEW!) appear one after another.
+- **Sound:** long pauses in the voice are shortened, soft music plays underneath (`reel.music: builtin`,
+  or a path to your own royalty-free track), and the mix is set to -14 LUFS, Instagram's level.
+- **Ending:** SAVE • SHARE, "COMMENT karo: aapki qualification?" and a FOLLOW button, also in the voice.
 - Exam updates name exactly what the notice announces ("Cut-off jaari", "DV last chance"), the hook
   leads with the top update, and the last slide shows a FOLLOW button with the channel handle.
 

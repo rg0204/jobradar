@@ -9,6 +9,7 @@ reel:
   state: Rajasthan        # reel shows Rajasthan jobs first, then All-India jobs
   style: hinglish         # hindi | hinglish
   max_jobs: 4
+  music: builtin          # soft built-in music under the voice; or a path to a royalty-free MP3; or null
   voice_provider: maya    # Maya 2, local and free on an Apple-silicon Mac (see jobradar/tts.py)
   voice: Charvi           # young, upbeat female. Others: Ahana, Jahnavi, Vaidehi, Malini
   voice_style: hindi      # spoken text in Hindi script with English names; slides stay Hinglish

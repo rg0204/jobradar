@@ -38,6 +38,7 @@ UI = {
               "exam_notice": "परीक्षा का नोटिस", "check_exam": "परीक्षा का नाम, वर्ष और तारीख मिलाएँ।",
               "link": "नोटिस का लिंक कैप्शन में है",
               "follow": "रोज़ अपडेट के लिए FOLLOW करें",
+              "save_share": "SAVE करें  •  SHARE करें", "comment": "कमेंट करें: आपकी योग्यता क्या है?",
               "days": "सिर्फ {n} दिन बाकी", "today": "आज आखिरी दिन!",
               "tomorrow": "कल आखिरी दिन!"},
     "hinglish": {"sub": "Poori details agle slides mein", "before_apply": "Apply karne se pehle",
@@ -45,6 +46,7 @@ UI = {
                  "exam_notice": "Exam notice", "check_exam": "Exam ka naam, saal aur date mila lo.",
                  "link": "Notice ka link caption mein hai",
                  "follow": "Daily updates ke liye FOLLOW karo",
+                 "save_share": "SAVE karo  •  SHARE karo", "comment": "COMMENT karo: aapki qualification?",
                  "days": "Sirf {n} din baaki",
                  "today": "Aaj last day!", "tomorrow": "Kal last day!"},
 }
@@ -65,6 +67,7 @@ JOB_THEMES = ["#0B1F4D/#173B80", "#0B3B2C/#14614A", "#3A1250/#5E2380", "#063A3F/
 TRANSITIONS = ["fade", "slideleft", "slideleft", "slideleft", "slideleft", "slideleft", "slideleft", "fade"]
 XFADE = 0.35   # seconds each transition overlaps
 ZOOM = 0.05    # each slide slowly zooms in by this share
+TARGET_LUFS = -14  # Instagram plays reels at about this loudness; quieter reels sound weak
 NOTICE_BOX = (860, 380)  # largest notice picture on a slide; keeps cards above the handle
 
 
@@ -222,6 +225,37 @@ def _centered(build, design: dict, step: int, steps: int) -> Image.Image:
     return c.image()
 
 
+def sticker(text: str, design: dict, tilt: float = 6.0, size: int = 44) -> Image.Image:
+    """A tilted label, like a sticker on a poster. RGBA, cropped to its content."""
+    f = font(size, True)
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    tw = int(probe.textlength(text, font=f))
+    w, h = tw + 56, int(size * 1.75)
+    img = Image.new("RGBA", (w + 20, h + 20), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([14, 16, w + 14, h + 16], radius=14, fill=(0, 0, 0, 110))  # shadow
+    d.rounded_rectangle([6, 6, w + 6, h + 6], radius=14, fill=rgba(design["urgent"]))
+    d.text((6 + w / 2, 6 + h / 2), text, font=f, fill=rgba("#FFFFFF"), anchor="mm")
+    return img.rotate(tilt, resample=Image.BICUBIC, expand=True)
+
+
+class Layers:
+    """Collects parts of a slide that appear one after another in the video (card lines, stickers).
+    Each part is drawn on its own transparent full-frame layer; the still image shows them all."""
+
+    def __init__(self):
+        self.items: list[tuple[str, Image.Image]] = []
+
+    def start(self, c: "Canvas"):
+        self._saved = (c.overlay, c.draw)
+        c.overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        c.draw = ImageDraw.Draw(c.overlay)
+
+    def stop(self, c: "Canvas", kind: str = "line"):
+        self.items.append((kind, c.overlay))
+        c.overlay, c.draw = self._saved
+
+
 def hook_slide(script: dict, design: dict, steps: int) -> Image.Image:
     ui = UI[script.get("style", "hindi")]
 
@@ -252,7 +286,8 @@ def headline_font(c: "Canvas", text: str) -> ImageFont.FreeTypeFont:
 
 
 def job_slide(slide: dict, index: int, design: dict, steps: int, style: str,
-              notice: Image.Image | None = None, notice_pos: dict | None = None) -> Image.Image:
+              notice: Image.Image | None = None, notice_pos: dict | None = None,
+              layers: Layers | None = None) -> Image.Image:
     """One job or update slide. With `notice`, room is left for the notice picture, which is
     animated in on top during the video; its top-left corner is stored in notice_pos["xy"]."""
     rows = [(l.partition(":")[0].strip(), l.partition(":")[2].strip()) for l in slide["lines"]]
@@ -260,9 +295,25 @@ def job_slide(slide: dict, index: int, design: dict, steps: int, style: str,
     if badge:  # the date goes in the badge, so drop its card
         rows = [r for r in rows if not DATE_LABEL.search(r[0])]
 
+    def row(c: Canvas, draw_fn):
+        """Draw one card line, on its own layer when the slide is animated."""
+        if layers is None:
+            return draw_fn()
+        layers.start(c)
+        out = draw_fn()
+        layers.stop(c)
+        return out
+
     def build(c: Canvas, y: int) -> int:
+        if layers is not None:
+            layers.items.clear()  # measuring pass and final pass: keep only the final one
         y0 = y
-        kicker = f"#{index}  •  {slide['location']}" if slide.get("location") else f"#{index}"
+        rank = slide.get("rank", index)
+        kicker = f"#{rank}"
+        if slide.get("seats"):
+            kicker += f"  •  {slide['seats']}"
+        if slide.get("location"):
+            kicker += f"  •  {slide['location']}"
         c.draw.text((W / 2, y), kicker, font=font(40, True), fill=rgba(design["muted"]), anchor="ma")
         y = c.text_block([slide["headline"]], headline_font(c, slide["headline"]), y + 58, rgba(design["accent"]),
                          max_width=W - 2 * MARGIN - 60)
@@ -277,24 +328,42 @@ def job_slide(slide: dict, index: int, design: dict, steps: int, style: str,
         if notice is not None and rows:
             what = rows[0][1] or rows[0][0]
             line = [fit_line(c.draw, what, font(40), W - 2 * MARGIN - 40)]
-            y = c.text_block(line, font(40), y, rgba(design["muted"])) + 6
+            y = row(c, lambda y=y: c.text_block(line, font(40), y, rgba(design["muted"]))) + 6
             if notice_pos is not None:
                 notice_pos["xy"] = ((W - notice.width) // 2, y)
             y += notice.height + 4
             rest = rows[1:]
             if len(rest) == 2:
                 mid = W // 2
-                return max(c.card(*rest[0], y, MARGIN, mid - 8), c.card(*rest[1], y, mid + 8, W - MARGIN)) - y0
-            for label, value in rest:
-                y = c.card(label, value, y) + 16
+                y = row(c, lambda: max(c.card(*rest[0], y, MARGIN, mid - 8), c.card(*rest[1], y, mid + 8, W - MARGIN)))
+            else:
+                for label, value in rest:
+                    y = row(c, lambda label=label, value=value, y=y: c.card(label, value, y)) + 16
+            add_sticker(c)
             return y - y0
         full, pair = (rows[:-2], rows[-2:]) if len(rows) >= 4 else (rows, [])
         for label, value in full:
-            y = (c.card(label, value, y) if value else c.text_block([label], font(48), y, rgba(design["text"]))) + 16
+            y = row(c, lambda label=label, value=value, y=y: (
+                c.card(label, value, y) if value else c.text_block([label], font(48), y, rgba(design["text"])))) + 16
         if pair:
             mid = W // 2
-            y = max(c.card(*pair[0], y, MARGIN, mid - 8), c.card(*pair[1], y, mid + 8, W - MARGIN)) + 16
+            y = row(c, lambda y=y: max(c.card(*pair[0], y, MARGIN, mid - 8),
+                                       c.card(*pair[1], y, mid + 8, W - MARGIN))) + 16
+        add_sticker(c)
         return y - y0
+
+    def add_sticker(c: Canvas):
+        """A tilted sticker with a key fact (salary, NEW...) at the top right; appears last."""
+        if not slide.get("sticker"):
+            return
+        st = sticker(slide["sticker"], design)
+        x, y = W - MARGIN - st.width + 30, ARCH_TOP + ARCH_RISE - 40
+        if layers is not None:
+            layers.start(c)
+            c.overlay.alpha_composite(st, (max(0, x), y))
+            layers.stop(c, "sticker")
+        else:
+            c.overlay.alpha_composite(st, (max(0, x), y))
 
     return _centered(build, design, index, steps)
 
@@ -310,7 +379,9 @@ def outro_slide(script: dict, design: dict, steps: int) -> Image.Image:
         action = ui["check_exam" if is_update else "check_job"]
         y = c.text_block([action], font(72, True), y + 34, rgba(design["text"]))
         y = c.text_block([ui["link"]], font(48), y + 32, rgba(design["accent"]))
-        y = c.text_block([ui["follow"]], font(44, True), y + 50, rgba(design["text"]))
+        y = c.pill(ui["save_share"], y + 40, rgba(design["text"])[:3] + (40,), rgba(design["text"]), size=44)
+        y = c.text_block([ui["comment"]], font(46, True), y + 30, rgba(design["accent"]))
+        y = c.text_block([ui["follow"]], font(42, True), y + 30, rgba(design["text"]))
         y = c.pill(design["channel"], y + 6, rgba(design["accent"]), rgba(design["bg_top"]), size=56)
         return y - y0
 
@@ -340,8 +411,10 @@ def slide_durations(n_jobs: int, total: float | None, script: dict | None = None
 
 
 def render_slides(script: dict, design: dict | None = None, notices: dict | None = None,
-                  notice_pos: dict | None = None) -> list[Image.Image]:
-    """Slide images. notices: {slide number: RGBA notice picture}; positions go to notice_pos."""
+                  notice_pos: dict | None = None, layered: dict | None = None) -> list[Image.Image]:
+    """Slide images. notices: {slide number: RGBA notice picture}; positions go to notice_pos.
+    With `layered` (a dict), card lines and stickers are left off the images and collected as
+    {slide number: Layers} so the video can bring them in one by one."""
     design = {**DEFAULT_DESIGN, **(design or {})}
     style = script.get("style", "hindi")
     slides = script["slides"]
@@ -349,10 +422,13 @@ def render_slides(script: dict, design: dict | None = None, notices: dict | None
     images = [hook_slide(script, design, steps)]
     for i, sl in enumerate(slides, 1):
         pos = {}
+        lay = Layers() if layered is not None else None
         images.append(job_slide(sl, i, slide_theme(design, sl, i), steps, style,
-                                (notices or {}).get(i), pos))
+                                (notices or {}).get(i), pos, lay))
         if notice_pos is not None and "xy" in pos:
             notice_pos[i] = pos["xy"]
+        if lay is not None and lay.items:
+            layered[i] = lay
     images.append(outro_slide(script, design, steps))
     return images
 
@@ -369,49 +445,97 @@ def fetch_notices(script: dict, out_dir: Path) -> dict:
     return notices
 
 
+MUSIC_BED = (
+    # Soft built-in pad: C, Am, F, G (4 s each) with a gentle swell per bar and a light pulse.
+    "0.16*sin(PI*mod(t,4)/4)*("
+    "sin(2*PI*t*if(lt(mod(t,16),4),261.63,if(lt(mod(t,16),8),220,if(lt(mod(t,16),12),174.61,196))))+"
+    "sin(2*PI*t*if(lt(mod(t,16),4),329.63,if(lt(mod(t,16),8),261.63,if(lt(mod(t,16),12),220,246.94))))+"
+    "sin(2*PI*t*if(lt(mod(t,16),4),392.0,if(lt(mod(t,16),8),329.63,if(lt(mod(t,16),12),261.63,293.66)))))"
+    "+0.25*exp(-25*mod(t,0.5))*sin(2*PI*55*t)"
+)
+
+
+def tighten_voice(src: Path, out: Path) -> Path:
+    """Shorten pauses longer than 0.3 s to 0.12 s, so the narration flows without gaps."""
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-af",
+                    "silenceremove=stop_periods=-1:stop_duration=0.3:stop_threshold=-45dB:stop_silence=0.12",
+                    "-ar", "44100", "-ac", "1", str(out)], check=True)
+    return out
+
+
 def animate_cmd(n: int, durations: list[float], notice_pos: dict, audio_inputs: list[str],
-                voice: bool, out_name: str) -> list[str]:
-    """FFmpeg command: slow zoom on each slide, notice pictures rising in, smooth transitions."""
+                voice: bool, out_name: str, layered: dict | None = None, music: str | None = None) -> list[str]:
+    """FFmpeg command: slow zoom on each slide, notice pictures rising in, card lines and stickers
+    appearing one by one, smooth transitions, music under the voice, loudness at TARGET_LUFS."""
+    layered = layered or {}
     cmd = ["ffmpeg", "-y", "-loglevel", "error"]
     idx, parts, labels = 0, [], []
+
+    def add_input(name: str, clip: float) -> int:
+        nonlocal idx
+        cmd.extend(["-loop", "1", "-framerate", "30", "-t", f"{clip:.3f}", "-i", name])
+        idx += 1
+        return idx - 1
+
     for i in range(n):
         clip = durations[i] + XFADE
-        cmd += ["-loop", "1", "-framerate", "30", "-t", f"{clip:.3f}", "-i", f"slide_{i:02d}.png"]
-        base = idx
-        idx += 1
-        zoom = f"scale=w='trunc(1080*(1+{ZOOM}*t/{clip:.3f})/2)*2':h=-2:eval=frame,crop=1080:1920,setsar=1"
+        base = add_input(f"slide_{i:02d}.png", clip)
+        cur = f"b{i}"
+        parts.append(f"[{base}:v]scale=w='trunc(1080*(1+{ZOOM}*t/{clip:.3f})/2)*2':h=-2:eval=frame,"
+                     f"crop=1080:1920,setsar=1,format=rgba[{cur}]")
         if i in notice_pos:
-            cmd += ["-loop", "1", "-framerate", "30", "-t", f"{clip:.3f}", "-i", f"notice_{i:02d}.png"]
+            k = add_input(f"notice_{i:02d}.png", clip)
             x, y = notice_pos[i]
-            parts.append(f"[{base}:v]{zoom}[b{i}]")
-            parts.append(f"[{idx}:v]format=rgba,fade=t=in:st=0.2:d=0.4:alpha=1[n{i}]")
-            parts.append(f"[b{i}][n{i}]overlay=x={x}:y='{y}+150*pow(max(0,1-(t-0.2)/0.5),2)'[o{i}]")
-            parts.append(f"[o{i}]fps=30,format=yuv420p,settb=AVTB[v{i}]")
-            idx += 1
-        else:
-            parts.append(f"[{base}:v]{zoom},fps=30,format=yuv420p,settb=AVTB[v{i}]")
+            parts.append(f"[{k}:v]format=rgba,fade=t=in:st=0.2:d=0.4:alpha=1[n{i}]")
+            parts.append(f"[{cur}][n{i}]overlay=x={x}:y='{y}+150*pow(max(0,1-(t-0.2)/0.5),2)'[o{i}]")
+            cur = f"o{i}"
+        items = layered.get(i).items if i in layered else []
+        lines = [j for j, (kind, _) in enumerate(items) if kind == "line"]
+        step = max(0.35, (durations[i] - 1.0) / max(1, len(lines) + 1))
+        for j, (kind, _) in enumerate(items):
+            k = add_input(f"layer_{i:02d}_{j:02d}.png", clip)
+            start = 0.5 + (lines.index(j) if kind == "line" else len(lines)) * step
+            parts.append(f"[{k}:v]format=rgba,fade=t=in:st={start:.2f}:d=0.3:alpha=1[l{i}_{j}]")
+            parts.append(f"[{cur}][l{i}_{j}]overlay=0:0[c{i}_{j}]")
+            cur = f"c{i}_{j}"
+        parts.append(f"[{cur}]fps=30,format=yuv420p,settb=AVTB[v{i}]")
         labels.append(f"v{i}")
     prev, offset = labels[0], 0.0
     for i in range(1, n):
         offset += durations[i - 1]
-        out = f"x{i}"
         trans = TRANSITIONS[min(i - 1, len(TRANSITIONS) - 1)] if i < n - 1 else "fade"
-        parts.append(f"[{prev}][{labels[i]}]xfade=transition={trans}:duration={XFADE}:offset={offset:.3f}[{out}]")
-        prev = out
+        parts.append(f"[{prev}][{labels[i]}]xfade=transition={trans}:duration={XFADE}:offset={offset:.3f}[x{i}]")
+        prev = f"x{i}"
+
+    total = sum(durations[:n]) + XFADE
     for a in audio_inputs:
         cmd += ["-i", a]
-    if not audio_inputs:
-        cmd += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]
-        parts.append(f"[{idx}:a]anull[a]")
-    elif len(audio_inputs) == 1:
-        parts.append(f"[{idx}:a]{'apad' if voice else 'volume=0.6,apad'}[a]")
+    if voice:
+        parts.append(f"[{idx}:a]aresample=44100,apad[vo]")
+    if music == "builtin":
+        cmd += ["-f", "lavfi", "-i", f"aevalsrc='{MUSIC_BED}':s=44100:d={total:.3f}"]
+        music_in = idx + len(audio_inputs)
+    elif music:
+        music_in = idx + len(audio_inputs) - 1  # the file is the last audio input
     else:
-        parts.append(f"[{idx + 1}:a]volume=0.12[m];[{idx}:a][m]amix=inputs=2:duration=first,apad[a]")
+        music_in = None
+    if music_in is not None:
+        level = "0.10" if voice else "0.35"
+        parts.append(f"[{music_in}:a]aresample=44100,lowpass=f=3000,volume={level},"
+                     f"afade=t=out:st={max(0.0, total - 1.5):.2f}:d=1.5,apad[mu]")
+    if voice and music_in is not None:
+        parts.append("[vo][mu]amix=inputs=2:duration=first:normalize=0[mix]")
+    elif voice:
+        parts.append("[vo]anull[mix]")
+    elif music_in is not None:
+        parts.append("[mu]anull[mix]")
+    else:
+        cmd += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]
+        parts.append(f"[{idx + len(audio_inputs)}:a]anull[mix]")
+    parts.append(f"[mix]loudnorm=I={TARGET_LUFS}:TP=-1.5:LRA=11,aresample=44100[a]")
     cmd += ["-filter_complex", ";".join(parts), "-map", f"[{prev}]", "-map", "[a]",
             "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-c:a", "aac", "-b:a", "128k",
-            "-ar", "44100",
-            "-t", f"{sum(durations[:n]) + XFADE:.3f}",  # exact length: -shortest never ends with padded audio here
-            "-movflags", "+faststart", out_name]
+            "-ar", "44100", "-t", f"{total:.3f}", "-movflags", "+faststart", out_name]
     return cmd
 
 
@@ -420,14 +544,18 @@ def render_reel(script: dict, out_dir: Path, design: dict | None = None,
                 voice_provider: str = "google", voice_rate=None) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     full_design = {**DEFAULT_DESIGN, **(design or {})}
+    animate = full_design.get("animate", True)
     notices = fetch_notices(script, out_dir) if full_design.get("notice_pictures", True) else {}
     notice_pos: dict = {}
-    images = render_slides(script, design, notices, notice_pos)
+    layered: dict | None = {} if animate else None
+    images = render_slides(script, design, notices, notice_pos, layered)
 
     voice_path = None
     try:
         voice_path = tts.synthesize(script["voiceover"], out_dir / "voice.mp3", voice=voice,
                                     rate=voice_rate, provider=voice_provider)
+        if voice_path:
+            voice_path = tighten_voice(voice_path, out_dir / "voice_tight.wav")
     except Exception as e:
         print(f"  voiceover skipped: {e}")
     total = audio_seconds(voice_path) + 0.6 if voice_path else None
@@ -435,15 +563,21 @@ def render_reel(script: dict, out_dir: Path, design: dict | None = None,
 
     for i, img in enumerate(images):
         img.save(out_dir / f"slide_{i:02d}.png")
+    for i, lay in (layered or {}).items():
+        for j, (_, layer) in enumerate(lay.items):
+            layer.save(out_dir / f"layer_{i:02d}_{j:02d}.png")
     audio_inputs = []
     if voice_path:
         audio_inputs.append(str(voice_path.resolve()))
-    if music and Path(music).exists():
-        audio_inputs.append(str(Path(music).resolve()))
+    music_file = None
+    if music and music != "builtin" and Path(music).exists():
+        music_file = str(Path(music).resolve())
+        audio_inputs.append(music_file)
 
     video = out_dir / "reel.mp4"
-    if full_design.get("animate", True):
-        subprocess.run(animate_cmd(len(images), durations, notice_pos, audio_inputs, bool(voice_path), video.name),
+    if animate:
+        subprocess.run(animate_cmd(len(images), durations, notice_pos, audio_inputs, bool(voice_path), video.name,
+                                   layered, "builtin" if music == "builtin" else music_file),
                        cwd=out_dir, check=True)
         return video
 

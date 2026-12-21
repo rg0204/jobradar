@@ -51,11 +51,15 @@ TEXT = {
     "hinglish": {"what": "Kya aaya", "date": "Jaari hua", "board": "Board",
                  "hook": "{who} exam updates: {n} zaroori khabrein!",
                  "more": "+ {n} aur {who} exam updates",
+                 "hook_countdown": "{who} ke {n} bade exam updates!", "wait": "Wait for #1: {label}!",
+                 "new": "NEW!",
                  "caption": "{who} exam updates: is hafte ki zaroori khabrein. Official PDF zaroor padho.",
                  "warning": "Hamesha official website se check karo. Kisi ko paise mat do."},
     "hindi": {"what": "क्या आया", "date": "जारी", "board": "बोर्ड",
               "hook": "{who} परीक्षा अपडेट: {n} ज़रूरी खबरें!",
               "more": "+ {who} के {n} और परीक्षा अपडेट",
+              "hook_countdown": "{who} के {n} बड़े परीक्षा अपडेट!", "wait": "#1 का इंतज़ार करें: {label}!",
+              "new": "नया!",
               "caption": "{who} परीक्षा अपडेट: इस हफ्ते की ज़रूरी खबरें। ऑफिशियल PDF ज़रूर पढ़ें।",
               "warning": "हमेशा ऑफिशियल वेबसाइट से जानकारी चेक करें। किसी को पैसे न दें।"},
 }
@@ -105,15 +109,19 @@ SPOKEN = {
               "answer_key": "आंसर की या आपत्ति की जानकारी आई है", "interview": "इंटरव्यू की जानकारी आई है",
               "dv": "डॉक्यूमेंट वेरिफिकेशन की जानकारी आई है", "form": "फॉर्म या भर्ती का अपडेट आया है",
               "other": "नई सूचना आई है",
-              "intro": "{who} वालों, इस हफ्ते के {n} ज़रूरी एग्ज़ाम अपडेट।",
-              "outro": "ऑफिशियल PDF का लिंक कैप्शन में है। रोज़ अपडेट के लिए फॉलो करो!"},
+              "intro": "{who} वालों, इस हफ्ते के {n} ज़रूरी एग्ज़ाम अपडेट। और नंबर वन सबसे बड़ा है!",
+              "number": "नंबर {k}",
+              "outro": "ऑफिशियल लिंक कैप्शन में है। रील सेव करो, दोस्तों को शेयर करो, "
+                       "और कमेंट में अपनी क्वालिफिकेशन लिखो। रोज़ अपडेट के लिए फॉलो करो!"},
     "hinglish": {"result": "selection process par board ka notice aaya hai", "admit": "admit card ke baare mein board ka notice aaya hai",
                  "exam_date": "exam date ya center ki jaankari aayi hai",
                  "answer_key": "answer key ya objection ki jaankari aayi hai", "interview": "interview ki jaankari aayi hai",
                  "dv": "document verification ki jaankari aayi hai", "form": "form ya bharti ka update aaya hai",
                  "other": "nayi soochna aayi hai",
-                 "intro": "{who} walon, is hafte ke {n} zaroori exam updates.",
-                 "outro": "Official PDF ka link caption mein hai. Daily updates ke liye follow karo!"},
+                 "intro": "{who} walon, is hafte ke {n} zaroori exam updates. Aur number one sabse bada hai!",
+                 "number": "Number {k}",
+                 "outro": "Official link caption mein hai. Reel save karo, doston ko share karo, "
+                          "aur comment mein apni qualification likho. Daily updates ke liye follow karo!"},
 }
 
 # State names in Devanagari, so a Hindi voice pronounces them well.
@@ -123,12 +131,19 @@ STATE_HI = {"Rajasthan": "राजस्थान", "Uttar Pradesh": "उत्
             "Chhattisgarh": "छत्तीसगढ़", "Odisha": "ओडिशा", "West Bengal": "पश्चिम बंगाल", "Sarkari": "सरकारी"}
 
 
-def voiceover(who: str, items: list[dict], voice_style: str) -> str:
+def voiceover(who: str, items: list[dict], voice_style: str, countdown: bool = True) -> str:
+    """items are best first. With countdown, they are read from #n down to #1, so the best comes last."""
     sp = SPOKEN[voice_style]
     name = STATE_HI.get(who, who) if voice_style == "hindi" else who
     stop = "।" if voice_style == "hindi" else "."
-    lines = [sp["intro"].format(who=name, n=len(items))]
-    lines += [f"{u['exam']}: {detail(u['title'], u['category'], voice_style)[1]}{stop}" for u in items]
+    intro = sp["intro"].format(who=name, n=len(items))
+    if not countdown or len(items) < 2:
+        intro = intro.split(stop)[0] + stop
+    lines = [intro]
+    order = list(enumerate(items, 1))[::-1] if countdown else list(enumerate(items, 1))
+    for rank, u in order:
+        prefix = f"{sp['number'].format(k=rank)}, " if countdown and len(items) > 1 else ""
+        lines.append(f"{prefix}{u['exam']}: {detail(u['title'], u['category'], voice_style)[1]}{stop}")
     lines.append(sp["outro"])
     return " ".join(lines)
 
@@ -259,16 +274,23 @@ def pick(conn, max_items: int = 4, days: int = 7, boost: list[str] | None = None
     return sorted(picked, key=score, reverse=True)
 
 
-def write_script(who: str, items: list[dict], style: str = "hinglish", voice_style: str | None = None) -> dict:
-    """style: language on screen. voice_style: language spoken (default: same as on screen)."""
+def write_script(who: str, items: list[dict], style: str = "hinglish", voice_style: str | None = None,
+                 countdown: bool = True, today: date | None = None) -> dict:
+    """style: language on screen. voice_style: language spoken (default: same as on screen).
+    items are best first; with countdown the slides run from #n down to #1 so the best comes last."""
     t = TEXT[style]
+    today = today or date.today()
     slides = []
-    for u in items:
+    for rank, u in enumerate(items, 1):
         lines = [f"{t['what']}: {u['what'] or u['title']}",
                  f"{t['date']}: {date.fromisoformat(u['published']).strftime('%d/%m/%Y')}",
                  f"{t['board']}: {u['board']}"]
+        fresh = (today - date.fromisoformat(u["published"])).days <= 1
         slides.append({"headline": u["exam"], "lines": lines, "pill": detail(u["title"], u["category"], style)[0],
-                       "last_date": None, "category": u["category"], "source_url": u["url"]})
+                       "last_date": None, "category": u["category"], "source_url": u["url"], "rank": rank,
+                       "sticker": t["new"] if fresh else None})
+    if countdown and len(slides) > 1:
+        slides = slides[::-1]
     top = items[0]
     caption = [f"{top['exam']}: {detail(top['title'], top['category'], style)[0]}! "
                + t["caption"].format(who=who), ""]
@@ -285,10 +307,12 @@ def write_script(who: str, items: list[dict], style: str = "hinglish", voice_sty
         if len(body) + len(extra) + 2 <= 2200:
             body += "\n\n" + extra
     return {
-        "hook": f"{items[0]['exam']}: {detail(items[0]['title'], items[0]['category'], style)[0]}!",
-        "hook_sub": t["more"].format(who=who, n=len(items) - 1) if len(items) > 1 else None,
+        "hook": (t["hook_countdown"].format(who=who, n=len(items)) if countdown and len(items) > 1
+                 else f"{items[0]['exam']}: {detail(items[0]['title'], items[0]['category'], style)[0]}!"),
+        "hook_sub": ((t["wait"].format(label=detail(items[0]["title"], items[0]["category"], style)[0])
+                      if countdown else t["more"].format(who=who, n=len(items) - 1)) if len(items) > 1 else None),
         "slides": slides,
-        "voiceover": voiceover(who, items, voice_style or style),
+        "voiceover": voiceover(who, items, voice_style or style, countdown),
         "caption": body,
         "hashtags": hashtags,
         "written_by": "template",

@@ -33,7 +33,7 @@ def test_hinglish_template_is_roman_script(tmp_path):
     assert not any("\u0900" <= ch <= "\u097f" for ch in text)  # no Devanagari
     assert data["hook"].startswith("Rajasthan walon")
     assert "rajasthanjobs" in data["caption"]
-    assert [s["last_date"] for s in data["slides"]] == [j["last_date"] for j in jobs]
+    assert [s["last_date"] for s in data["slides"]] == [j["last_date"] for j in jobs][::-1]  # countdown
 
 
 def test_days_left_badge():

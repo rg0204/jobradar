@@ -59,9 +59,11 @@ def test_updates_reel_script_and_slides(tmp_path, monkeypatch):
     load(conn, monkeypatch)
     items = updates.pick(conn, 4, 7, today=TODAY)
     data = updates.write_script("Rajasthan", items, "hinglish")
-    assert data["hook"] == "RAS Exam - 2026: Cut-off jaari!"  # the top update, in exact words
-    assert data["hook_sub"] == "+ 3 aur Rajasthan exam updates"
-    assert data["slides"][0]["pill"] == "Cut-off jaari" and data["slides"][0]["source_url"].endswith(".pdf")
+    assert data["hook"] == "Rajasthan ke 4 bade exam updates!"
+    assert data["hook_sub"] == "Wait for #1: Cut-off jaari!"  # the top update, in exact words
+    top = data["slides"][-1]  # countdown: #1 comes last
+    assert top["rank"] == 1 and top["pill"] == "Cut-off jaari" and top["source_url"].endswith(".pdf")
+    assert [s["rank"] for s in data["slides"]] == [4, 3, 2, 1]
     for u in items:
         assert u["url"] in data["caption"]
     imgs = produce.render_slides(data, {"arch": True, "badge": "RAJASTHAN EXAM UPDATE"})
@@ -101,3 +103,19 @@ def test_pick_prefers_variety_of_types(tmp_path, monkeypatch):
     load(conn, monkeypatch)
     picked = updates.pick(conn, 3, 7, today=TODAY)
     assert len({u["category"] for u in picked}) == 3  # no repeated type while others are available
+
+
+def test_countdown_voice_and_call_to_action(tmp_path, monkeypatch):
+    conn = updates.connect(tmp_path / "t.db")
+    load(conn, monkeypatch)
+    items = updates.pick(conn, 3, 7, today=TODAY)
+    data = updates.write_script("Rajasthan", items, "hinglish", voice_style="hindi", today=TODAY)
+    v = data["voiceover"]
+    assert v.index("नंबर 3") < v.index("नंबर 2") < v.index("नंबर 1")
+    assert items[0]["exam"] in v[v.index("नंबर 1"):]  # the best is read last
+    assert "सेव करो" in v and "शेयर करो" in v and "कमेंट" in v
+    # notices from today or yesterday get a NEW sticker
+    fresh = [s for s in data["slides"] if s["sticker"]]
+    assert fresh and all(s["sticker"] == "NEW!" for s in fresh)
+    plain = updates.write_script("Rajasthan", items, "hinglish", countdown=False, today=TODAY)
+    assert plain["slides"][0]["rank"] == 1 and "Number" not in plain["voiceover"]

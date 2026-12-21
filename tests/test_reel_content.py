@@ -17,9 +17,11 @@ def test_closing_role_in_hook_and_spoken_lead():
     for part in (data["deadline_spotlight"], data["voiceover"]):
         assert "Jaipur Clerk" in part
         assert "05/01/2027" in part
-    assert data["slides"][0]["location"] == "All India"
-    assert data["slides"][1]["location"] == "Rajasthan"
-    assert data["slides"][1]["lines"] == ["Qualification: Notification dekho", "Last date: 05/01/2027"]
+    # countdown: the listings arrive best first and are shown #n first, so the order is reversed
+    assert data["slides"][-1]["location"] == "All India"
+    assert data["slides"][-2]["location"] == "Rajasthan"
+    assert data["slides"][-2]["lines"] == ["Qualification: Notification dekho", "Last date: 05/01/2027"]
+    assert [s["rank"] for s in data["slides"]] == list(range(len(data["slides"]), 0, -1))
 
 
 def test_generated_copy_keeps_the_same_facts(monkeypatch):

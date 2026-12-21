@@ -217,7 +217,7 @@ def build_caption(script: ReelScript, jobs: list[dict], style: str) -> str:
 
 
 def write_script(theme: str, jobs: list[dict], style: str = "hindi", is_state: bool = False,
-                 voice_style: str | None = None, allow_ai: bool = True) -> dict:
+                 voice_style: str | None = None, allow_ai: bool = True, countdown: bool = True) -> dict:
     """style: language on screen. voice_style: language spoken (default: same as on screen)."""
     voice_style = voice_style or style
     if style not in TEXT or voice_style not in TEXT:
@@ -247,11 +247,18 @@ def write_script(theme: str, jobs: list[dict], style: str = "hindi", is_state: b
         data["deadline_spotlight"] = (f"{fmt_date(first['last_date'])}  •  "
                                       f"{shorten(display_title(first['title']), width=52, placeholder='…')}")
 
-    for slide, job in zip(data["slides"], jobs):
+    for rank, (slide, job) in enumerate(zip(data["slides"], jobs), 1):
         states = job.get("states") or []
         if len(states) == 1:
             slide["location"] = states[0]
         slide["last_date"] = job.get("last_date")  # for the "X days left" badge; from code, not the model
+        slide["rank"] = rank  # jobs arrive best first
+        if job.get("vacancies"):
+            slide["seats"] = f"{job['vacancies']:,} {TEXT[style]['label']['posts'].upper()}"
+        if job.get("salary"):
+            slide["sticker"] = job["salary"]
+    if countdown and len(data["slides"]) > 1:
+        data["slides"] = data["slides"][::-1]  # #n first, best (#1) last
     data["caption"] = build_caption(script, jobs, style)
     data["written_by"] = source
     data["style"] = style
