@@ -92,7 +92,8 @@ def pick_reel_jobs(jobs: list[dict], max_jobs: int = 5, state: str | None = None
     All-India jobs its people can also apply for. Theme = the state.
     Without: group by qualification, e.g. all '12th pass' jobs.
     """
-    fresh = [j for j in jobs if j["score"] > 0 and not j["used_in_reel"]]
+    # Only jobs with a confirmed, future last date: a closed job must never reach a reel.
+    fresh = [j for j in jobs if j["score"] > 0 and not j["used_in_reel"] and j.get("last_date")]
     fresh.sort(key=lambda j: j["score"], reverse=True)
     if state:
         local = [j for j in fresh if state in (j.get("states") or [])]

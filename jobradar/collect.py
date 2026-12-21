@@ -1,28 +1,56 @@
 """Step 1 - Collect job listings from the sources in config/sources.yaml.
 
-Two source types cover most job sites:
+Source types:
   rss  - an RSS/Atom feed
-  html - a page with a list of links; you give a CSS selector for the links
+  html - a web page. Either every link matching `link_selector`, or, with
+         `item_selector`, one job per repeated block (title, link and date inside it)
+  json - a JSON list the site's own page loads (e.g. RSSB's advertisement table)
+
+Optional per source:
+  include_keywords / exclude_keywords - keep / drop titles containing these words
+  max_age_days  - skip items published longer ago than this
+  fetch_detail  - open each job's page or PDF to find last date, salary, qualification
+  legacy_tls    - for old government servers that need legacy TLS renegotiation
+                  (certificates are still checked)
 
 Polite by default: respects robots.txt, waits between requests, and sends a
 plain User-Agent. Only scrape sites whose terms allow it.
 """
 import csv
+import io
+import ssl
 import time
 import urllib.robotparser
 import xml.etree.ElementTree as ET
+from datetime import date, datetime, timedelta
 from urllib.parse import urljoin, urlparse
 
+import certifi
 import requests
 from bs4 import BeautifulSoup
+from requests.adapters import HTTPAdapter
 
-from . import db
+from . import db, tag
 
 USER_AGENT = "JobRadarBot/0.1 (+job alerts)"
-TIMEOUT = 20
+TIMEOUT = 30
 _robots: dict[str, urllib.robotparser.RobotFileParser] = {}
 _session = requests.Session()  # keeps cookies: some gov sites (e.g. CPPP) need a session
 _session.headers["User-Agent"] = USER_AGENT
+
+
+class LegacyTLSAdapter(HTTPAdapter):
+    """Allows legacy TLS renegotiation, which some old servers need. Certificates are still verified."""
+
+    def init_poolmanager(self, *args, **kwargs):
+        ctx = ssl.create_default_context(cafile=certifi.where())
+        ctx.options |= getattr(ssl, "OP_LEGACY_SERVER_CONNECT", 0x4)
+        kwargs["ssl_context"] = ctx
+        return super().init_poolmanager(*args, **kwargs)
+
+
+def use_legacy_tls(url: str) -> None:
+    _session.mount("{0.scheme}://{0.netloc}/".format(urlparse(url)), LegacyTLSAdapter())
 
 
 def allowed_by_robots(url: str) -> bool:
@@ -30,7 +58,7 @@ def allowed_by_robots(url: str) -> bool:
     if base not in _robots:
         rp = urllib.robotparser.RobotFileParser()
         try:
-            resp = requests.get(base + "/robots.txt", headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT)
+            resp = _session.get(base + "/robots.txt", timeout=TIMEOUT)
             rp.parse(resp.text.splitlines() if resp.status_code == 200 else [])
         except requests.RequestException:
             rp.parse([])  # robots.txt unreachable: treat as no rules
@@ -38,13 +66,30 @@ def allowed_by_robots(url: str) -> bool:
     return _robots[base].can_fetch(USER_AGENT, url)
 
 
-def fetch(url: str) -> str:
+def _get(url: str) -> requests.Response:
     if not allowed_by_robots(url):
         raise PermissionError(f"robots.txt disallows {url}")
     resp = _session.get(url, timeout=TIMEOUT)
     resp.raise_for_status()
+    return resp
+
+
+def fetch(url: str) -> str:
+    resp = _get(url)
     resp.encoding = resp.apparent_encoding or resp.encoding
     return resp.text
+
+
+def to_iso_date(text: str | None) -> str | None:
+    """'18 Dec 2026', '2026-11-17T10:00:00Z' or '17/11/2026' -> '2026-12-18'."""
+    if not text:
+        return None
+    text = text.strip()
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")[:19]).date().isoformat()
+    except ValueError:
+        found = tag.parse_date(text)
+        return found.isoformat() if found else None
 
 
 def _text(el, *names) -> str:
@@ -58,6 +103,11 @@ def _text(el, *names) -> str:
     return ""
 
 
+def _job(source: dict, title: str, url: str, summary: str = "", published: str | None = None) -> dict:
+    return {"source": source["name"], "source_kind": source.get("kind"), "title": title.strip(),
+            "url": url, "summary": summary[:2000], "published": published}
+
+
 def parse_rss(xml_text: str, source: dict) -> list[dict]:
     root = ET.fromstring(xml_text.encode() if isinstance(xml_text, str) else xml_text)
     atom = "{http://www.w3.org/2005/Atom}"
@@ -69,47 +119,95 @@ def parse_rss(xml_text: str, source: dict) -> list[dict]:
         if not title or not link:
             continue
         summary = BeautifulSoup(_text(it, "description", f"{atom}summary"), "html.parser").get_text(" ", strip=True)
-        jobs.append({
-            "source": source["name"], "source_kind": source.get("kind"),
-            "title": title, "url": link, "summary": summary[:2000],
-            "published": _text(it, "pubDate", f"{atom}updated") or None,
-        })
+        jobs.append(_job(source, title, link, summary, _text(it, "pubDate", f"{atom}updated") or None))
     return jobs
 
 
 def parse_html(html: str, source: dict) -> list[dict]:
     soup = BeautifulSoup(html, "html.parser")
-    include = [k.lower() for k in source.get("include_keywords", [])]
     jobs, seen = [], set()
-    for a in soup.select(source["link_selector"]):
-        title = a.get_text(" ", strip=True)
-        href = a.get("href")
+
+    def add(title: str, href: str | None, published: str | None = None):
         if not title or not href or href.startswith(("javascript:", "#", "mailto:")):
-            continue
+            return
         url = urljoin(source["url"], href)
-        if url in seen:
-            continue
-        if include and not any(k in title.lower() for k in include):
-            continue
-        seen.add(url)
-        jobs.append({"source": source["name"], "source_kind": source.get("kind"), "title": title, "url": url})
+        if url not in seen:
+            seen.add(url)
+            jobs.append(_job(source, title, url, published=to_iso_date(published)))
+
+    if source.get("item_selector"):  # one job per repeated block
+        for item in soup.select(source["item_selector"]):
+            t = item.select_one(source["title_selector"])
+            a = item.select_one(source.get("link_selector", "a"))
+            d = item.select_one(source["date_selector"]) if source.get("date_selector") else None
+            add(t.get_text(" ", strip=True) if t else "", a.get("href") if a else None,
+                d.get_text(" ", strip=True) if d else None)
+    else:
+        for a in soup.select(source["link_selector"]):
+            add(a.get_text(" ", strip=True), a.get("href"))
     return jobs
 
 
-def detail_text(url: str, max_chars: int = 4000) -> str:
-    """Visible text of a job's own page, used to find dates, salary and qualification."""
-    if url.lower().endswith(".pdf"):
-        return ""  # PDFs need a PDF reader; the title alone is used
-    soup = BeautifulSoup(fetch(url), "html.parser")
-    for tag in soup(["script", "style", "nav", "header", "footer"]):
-        tag.decompose()
+def parse_json(body: str, source: dict) -> list[dict]:
+    """A JSON list: `items_key` holds the rows; `title` and `link` are templates over row fields."""
+    import json
+
+    rows = json.loads(body)
+    for key in source.get("items_key", "").split("."):
+        rows = rows[key] if key else rows
+    jobs = []
+    for row in rows:
+        try:
+            title = source["title"].format(**row)
+            link = source["link"].format(**row)
+        except (KeyError, IndexError):
+            continue
+        jobs.append(_job(source, title, link, published=to_iso_date(row.get(source.get("date_field", ""), ""))))
+    return jobs
+
+
+def keep(job: dict, source: dict, today: date) -> bool:
+    title = job["title"].lower()
+    include = [k.lower() for k in source.get("include_keywords", [])]
+    exclude = [k.lower() for k in source.get("exclude_keywords", [])]
+    if include and not any(k in title for k in include):
+        return False
+    if any(k in title for k in exclude):
+        return False
+    max_age = source.get("max_age_days")
+    if max_age and job.get("published"):
+        if date.fromisoformat(job["published"]) < today - timedelta(days=max_age):
+            return False
+    return True
+
+
+def pdf_text(data: bytes, max_pages: int = 4) -> str:
+    from pypdf import PdfReader
+
+    reader = PdfReader(io.BytesIO(data))
+    return " ".join((p.extract_text() or "") for p in reader.pages[:max_pages])
+
+
+def detail_text(url: str, max_chars: int = 6000) -> str:
+    """Visible text of a job's own page or PDF, used to find dates, salary and qualification."""
+    resp = _get(url)
+    if url.lower().endswith(".pdf") or "pdf" in resp.headers.get("Content-Type", ""):
+        return " ".join(pdf_text(resp.content).split())[:max_chars]
+    soup = BeautifulSoup(resp.text, "html.parser")
+    for t in soup(["script", "style", "nav", "header", "footer"]):
+        t.decompose()
     return soup.get_text(" ", strip=True)[:max_chars]
 
 
-def collect_source(conn, source: dict, delay: float = 2.0) -> int:
-    body = fetch(source["url"])
-    jobs = parse_rss(body, source) if source["type"] == "rss" else parse_html(body, source)
-    jobs = jobs[: source.get("max_items", 50)]
+PARSERS = {"rss": parse_rss, "html": parse_html, "json": parse_json}
+
+
+def collect_source(conn, source: dict, delay: float = 2.0, today: date | None = None) -> int:
+    today = today or date.today()
+    if source.get("legacy_tls"):
+        use_legacy_tls(source["url"])
+    jobs = PARSERS[source["type"]](fetch(source["url"]), source)
+    jobs = [j for j in jobs if keep(j, source, today)][: source.get("max_items", 50)]
     new = 0
     for job in jobs:
         if db.insert_job(conn, job):
@@ -119,7 +217,7 @@ def collect_source(conn, source: dict, delay: float = 2.0) -> int:
                 try:
                     text = detail_text(job["url"])
                     db.update_job(conn, db.job_id(job["url"]), summary=(job.get("summary", "") + " " + text).strip())
-                except (requests.RequestException, PermissionError) as e:
+                except Exception as e:  # a bad page or PDF must not stop the source
                     print(f"  detail skipped for {job['url']}: {e}")
     return new
 

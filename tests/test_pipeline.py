@@ -20,7 +20,8 @@ def test_parse_rss_skips_items_without_link():
 def test_parse_html_filters_dedupes_and_resolves_links():
     src = {"name": "page", "url": "https://site.gov.in/jobs/", "link_selector": "a",
            "include_keywords": ["recruitment", "walk-in"]}
-    jobs = collect.parse_html((FIX / "page.html").read_text(), src)
+    jobs = [j for j in collect.parse_html((FIX / "page.html").read_text(), src)
+            if collect.keep(j, src, date(2026, 12, 21))]
     assert [j["url"] for j in jobs] == ["https://site.gov.in/notice/1.pdf", "https://other.example/x"]
 
 

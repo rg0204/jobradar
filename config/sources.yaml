@@ -1,38 +1,62 @@
-# type: rss  -> url is an RSS/Atom feed
-# type: html -> url is a page; every <a> matching link_selector whose text contains one of
-#               include_keywords becomes a job. "a" + keywords works on most pages.
-# kind: govt | psu | private | news   (helps the tagger)
-# fetch_detail: true -> also open each job's page to find last date / salary / qualification
+# Where jobs come from. See jobradar/collect.py for every option.
 #
-# NOTE: these URLs and selectors were written without live access to the sites.
-# The first `collect` run prints how many jobs each one gave; fix or disable the ones at 0.
+# type: rss  -> url is an RSS/Atom feed
+# type: html -> url is a page. Without item_selector: every <a> matching link_selector whose text
+#               contains one of include_keywords. With item_selector: one job per repeated block.
+# type: json -> url returns JSON (the data behind a page's table)
+# kind: govt | psu | private | news   (helps the tagger)
+# fetch_detail: true -> open each job's page/PDF to find last date, salary, qualification.
+#                       Jobs without a confirmed last date never go into a reel.
+#
+# Checked live on 21 Dec 2026 from an Indian connection. Re-check any source that starts giving 0.
 
 keywords: &jobwords [recruitment, vacancy, vacancies, notification, advt, advertisement,
                      bharti, apprentice, engagement, contract, walk-in, walk in, posts]
 
 sources:
-  - name: UPSC - What's New
-    type: html
-    url: https://www.upsc.gov.in/whats-new
-    link_selector: a
-    include_keywords: *jobwords
+  # ---- Rajasthan ----
+  - name: RSSB - Advertisements
+    type: json                      # the advertisements table loads from this address
+    url: https://rssb.rajasthan.gov.in/filteradv/0/0?page=1
+    items_key: data
+    title: "{exam_name} - {title}"
+    link: "https://rssb.rajasthan.gov.in/storage/advertisement_item/{file_name}"
+    date_field: created_at
+    exclude_keywords: [amended, corrigendum, short advertisement]   # keep the detailed advertisement only
+    max_age_days: 120
+    legacy_tls: true                # RSSB's server needs it
+    fetch_detail: true
     kind: govt
 
-  # SSC and other gov sites may refuse connections from outside India; run from an Indian connection.
+  - name: RPSC - Recruitment Advertisements
+    type: html
+    url: https://rpsc.rajasthan.gov.in/viewcommon?Slice=RA
+    item_selector: .release-row
+    title_selector: .release-title
+    link_selector: a
+    date_selector: .release-date
+    include_keywords: [advt]
+    exclude_keywords: [corrigendum]
+    max_age_days: 120
+    fetch_detail: true
+    kind: govt
+
+  # ---- All India ----
   - name: SSC - Notices
     type: html
     url: https://ssc.gov.in/
     link_selector: a
     include_keywords: *jobwords
     kind: govt
+    enabled: false   # 21 Dec 2026: page is built by JavaScript; plain HTML has no job links
 
-  - name: Employment News
+  - name: UPSC - What's New
     type: html
-    url: https://www.employmentnews.gov.in/
+    url: https://www.upsc.gov.in/whats-new
     link_selector: a
     include_keywords: *jobwords
     kind: govt
-    enabled: false   # Dec 2026: the site's HTTPS certificate didn't match its name; re-check later
+    enabled: false   # 21 Dec 2026: refuses automated requests (403)
 
   - name: CPPP - manpower tenders
     type: html
@@ -40,8 +64,16 @@ sources:
     link_selector: a
     include_keywords: [manpower, outsourc, housekeeping, security guard, data entry, driver]
     kind: contract
+    enabled: false   # 21 Dec 2026: no tender links without a logged-in session
 
-  # Examples to fill in: add the careers pages your audience cares about.
+  - name: Employment News
+    type: html
+    url: https://www.employmentnews.gov.in/
+    link_selector: a
+    include_keywords: *jobwords
+    kind: govt
+    enabled: false   # Dec 2026: the site's HTTPS certificate didn't match its name
+
   - name: NCS portal
     type: html
     url: https://www.ncs.gov.in/
@@ -49,19 +81,3 @@ sources:
     include_keywords: *jobwords
     kind: govt
     enabled: false   # mostly JavaScript; plain HTML scraping finds little
-
-  # Rajasthan (used by the rajasthan channel; harmless for others)
-  - name: RSSB - Advertisements
-    type: html
-    url: https://rssb.rajasthan.gov.in/advertisements
-    link_selector: a
-    include_keywords: *jobwords
-    kind: govt
-    fetch_detail: true
-
-  - name: RPSC - Recruitment Advertisement
-    type: html
-    url: https://rpsc.rajasthan.gov.in/advertisements
-    link_selector: a
-    include_keywords: *jobwords
-    kind: govt
