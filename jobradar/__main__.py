@@ -63,6 +63,11 @@ def manual_trends() -> list[str]:
     return [l for l in path.read_text().splitlines() if l.strip() and not l.startswith("#")] if path.exists() else []
 
 
+def voice_args(reel_cfg: dict) -> dict:
+    return {"voice": reel_cfg.get("voice", "hi-IN-Neural2-A"), "music": reel_cfg.get("music"),
+            "voice_provider": reel_cfg.get("voice_provider", "google"), "voice_rate": reel_cfg.get("voice_rate")}
+
+
 def cmd_collect(conn, settings):
     sources = load_yaml("sources.yaml").get("sources", [])
     report = collect.collect_all(conn, sources, delay=settings.get("collect", {}).get("delay_seconds", 2))
@@ -95,11 +100,11 @@ def cmd_make(conn, settings, channel: str | None = None):
     if not jobs:
         print("  no unused jobs with a positive score; run collect/tag/rank first")
         return None
-    data = script.write_script(theme, jobs, reel_cfg.get("style", "hindi"), is_state=bool(state))
+    data = script.write_script(theme, jobs, reel_cfg.get("style", "hindi"), is_state=bool(state),
+                               voice_style=reel_cfg.get("voice_style"))
     rid = db.insert_reel(conn, theme, [j["id"] for j in jobs], data)
     out_dir = OUT / f"reel_{rid:04d}_{channel or 'main'}_{date.today().isoformat()}"
-    video = produce.render_reel(data, out_dir, settings.get("design"), reel_cfg.get("voice", "hi-IN-Neural2-A"),
-                                reel_cfg.get("music"))
+    video = produce.render_reel(data, out_dir, settings.get("design"), **voice_args(reel_cfg))
     (out_dir / "caption.txt").write_text(data["caption"], encoding="utf-8")
     db.update_reel(conn, rid, video_path=str(video))
     print(f"  reel {rid} ({theme}, {len(jobs)} jobs, script by {data['written_by']}): {video}")
@@ -121,13 +126,12 @@ def cmd_updates(settings, db_path: str, channel: str | None = None):
         return None
     for u in items:
         print(f"  - {u['published']}  {u['board']}  {u['exam']}  [{u['category']}]")
-    data = updates.write_script(who, items, style)
+    data = updates.write_script(who, items, style, voice_style=settings.get("reel", {}).get("voice_style"))
     rid = db.insert_reel(conn, "updates", [u["id"] for u in items], data)
     updates.mark_used(conn, items)
     out_dir = OUT / f"reel_{rid:04d}_{channel or 'main'}_updates_{date.today().isoformat()}"
     design = {**settings.get("design", {}), "badge": cfg.get("badge", "EXAM UPDATE")}
-    video = produce.render_reel(data, out_dir, design, settings.get("reel", {}).get("voice", "hi-IN-Neural2-A"),
-                                settings.get("reel", {}).get("music"))
+    video = produce.render_reel(data, out_dir, design, **voice_args(settings.get("reel", {})))
     (out_dir / "caption.txt").write_text(data["caption"], encoding="utf-8")
     db.update_reel(conn, rid, video_path=str(video))
     print(f"  reel {rid} (exam updates, {len(items)} items): {video}")

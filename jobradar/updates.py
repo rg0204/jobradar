@@ -50,17 +50,50 @@ SHORT_NAMES = [
 TEXT = {
     "hinglish": {"what": "Kya aaya", "date": "Jaari hua", "board": "Board",
                  "hook": "{who} exam updates: {n} zaroori khabrein!",
-                 "voice": "{who} walon, is hafte ke {n} zaroori exam updates: {names}. Details screen pe dekho, "
-                          "official PDF ka link caption mein hai. Daily updates ke liye follow karo aur doston ko share karo.",
                  "caption": "{who} exam updates: is hafte ki zaroori khabrein. Official PDF zaroor padho.",
                  "warning": "Hamesha official website se check karo. Kisi ko paise mat do."},
     "hindi": {"what": "क्या आया", "date": "जारी", "board": "बोर्ड",
               "hook": "{who} परीक्षा अपडेट: {n} ज़रूरी खबरें!",
-              "voice": "{who} वालों, इस हफ्ते के {n} ज़रूरी परीक्षा अपडेट: {names}। जानकारी स्क्रीन पर देखें, "
-                       "ऑफिशियल PDF का लिंक कैप्शन में है। रोज़ अपडेट के लिए फॉलो करें।",
               "caption": "{who} परीक्षा अपडेट: इस हफ्ते की ज़रूरी खबरें। ऑफिशियल PDF ज़रूर पढ़ें।",
               "warning": "हमेशा ऑफिशियल वेबसाइट से जानकारी चेक करें। किसी को पैसे न दें।"},
 }
+
+# What the voice says for each type. Kept general on purpose: the official PDF has the details.
+SPOKEN = {
+    "hindi": {"result": "रिजल्ट और कट-ऑफ जारी हुआ", "admit": "एडमिट कार्ड जारी हुआ",
+              "exam_date": "एग्ज़ाम की तारीख या सेंटर की जानकारी आई है",
+              "answer_key": "आंसर की या आपत्ति की जानकारी आई है", "interview": "इंटरव्यू की जानकारी आई है",
+              "dv": "डॉक्यूमेंट वेरिफिकेशन की जानकारी आई है", "form": "फॉर्म या भर्ती का अपडेट आया है",
+              "other": "नई सूचना आई है",
+              "intro": "{who} वालों, इस हफ्ते के {n} ज़रूरी एग्ज़ाम अपडेट।",
+              "outro": "पूरी जानकारी स्क्रीन पर देखो, ऑफिशियल PDF का लिंक कैप्शन में है। "
+                       "रोज़ अपडेट के लिए फॉलो करो, और दोस्तों को शेयर करो।"},
+    "hinglish": {"result": "result aur cut-off jaari hua", "admit": "admit card jaari hua",
+                 "exam_date": "exam date ya center ki jaankari aayi hai",
+                 "answer_key": "answer key ya objection ki jaankari aayi hai", "interview": "interview ki jaankari aayi hai",
+                 "dv": "document verification ki jaankari aayi hai", "form": "form ya bharti ka update aaya hai",
+                 "other": "nayi soochna aayi hai",
+                 "intro": "{who} walon, is hafte ke {n} zaroori exam updates.",
+                 "outro": "Poori details screen pe dekho, official PDF ka link caption mein hai. "
+                          "Daily updates ke liye follow karo aur doston ko share karo."},
+}
+
+# State names in Devanagari, so a Hindi voice pronounces them well.
+STATE_HI = {"Rajasthan": "राजस्थान", "Uttar Pradesh": "उत्तर प्रदेश", "Bihar": "बिहार", "Madhya Pradesh": "मध्य प्रदेश",
+            "Haryana": "हरियाणा", "Delhi": "दिल्ली", "Punjab": "पंजाब", "Gujarat": "गुजरात", "Maharashtra": "महाराष्ट्र",
+            "Uttarakhand": "उत्तराखंड", "Himachal Pradesh": "हिमाचल प्रदेश", "Jharkhand": "झारखंड",
+            "Chhattisgarh": "छत्तीसगढ़", "Odisha": "ओडिशा", "West Bengal": "पश्चिम बंगाल", "Sarkari": "सरकारी"}
+
+
+def voiceover(who: str, items: list[dict], voice_style: str) -> str:
+    sp = SPOKEN[voice_style]
+    name = STATE_HI.get(who, who) if voice_style == "hindi" else who
+    stop = "।" if voice_style == "hindi" else "."
+    lines = [sp["intro"].format(who=name, n=len(items))]
+    lines += [f"{u['exam']}: {sp.get(u['category'], sp['other'])}{stop}" for u in items]
+    lines.append(sp["outro"])
+    return " ".join(lines)
+
 
 DATE_PREFIX = re.compile(r"^\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})\s*[-–:]?\s*")
 
@@ -173,7 +206,8 @@ def pick(conn, max_items: int = 4, days: int = 7, boost: list[str] | None = None
     return picked
 
 
-def write_script(who: str, items: list[dict], style: str = "hinglish") -> dict:
+def write_script(who: str, items: list[dict], style: str = "hinglish", voice_style: str | None = None) -> dict:
+    """style: language on screen. voice_style: language spoken (default: same as on screen)."""
     t = TEXT[style]
     slides = []
     for u in items:
@@ -181,7 +215,6 @@ def write_script(who: str, items: list[dict], style: str = "hinglish") -> dict:
                  f"{t['date']}: {date.fromisoformat(u['published']).strftime('%d/%m/%Y')}",
                  f"{t['board']}: {u['board']}"]
         slides.append({"headline": u["exam"], "lines": lines, "pill": label(u["category"], style), "last_date": None})
-    names = ", ".join(u["exam"] for u in items[:3])
     caption = [t["caption"].format(who=who), ""]
     for i, u in enumerate(items, 1):
         caption.append(f"{i}. {u['exam']}: {label(u['category'], style)}\n   "
@@ -192,7 +225,7 @@ def write_script(who: str, items: list[dict], style: str = "hinglish") -> dict:
     return {
         "hook": t["hook"].format(who=who, n=len(items)),
         "slides": slides,
-        "voiceover": t["voice"].format(who=who, n=len(items), names=names),
+        "voiceover": voiceover(who, items, voice_style or style),
         "caption": "\n".join(caption)[:2200],
         "hashtags": hashtags,
         "written_by": "template",

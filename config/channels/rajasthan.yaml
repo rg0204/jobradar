@@ -9,7 +9,10 @@ reel:
   state: Rajasthan        # reel shows Rajasthan jobs first, then All-India jobs
   style: hinglish         # hindi | hinglish
   max_jobs: 4
-  voice: en-IN-Neural2-B  # Indian-English voice reads Roman-script Hinglish better than a Hindi voice
+  voice_provider: macos   # free female Hindi voice built into macOS; needs a Mac
+  voice: Lekha
+  voice_rate: 170         # words per minute
+  voice_style: hindi      # spoken text in Hindi script (Lekha reads it best); slides stay Hinglish
 
 design:
   channel: "@your_rajasthan_handle"

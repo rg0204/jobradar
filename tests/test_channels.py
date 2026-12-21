@@ -60,3 +60,12 @@ def test_slides_render_for_both_styles(tmp_path):
         imgs = produce.render_slides(script.write_script(theme, jobs, style, is_state=True),
                                      cli.load_settings("rajasthan")["design"])
         assert len(imgs) == len(jobs) + 2 and imgs[0].size == (1080, 1920)
+
+
+def test_job_reel_voice_in_hindi_with_hinglish_slides(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    _load(conn)
+    theme, jobs = rank.pick_reel_jobs(db.all_jobs(conn), 4, state="Rajasthan")
+    data = script.write_script(theme, jobs, "hinglish", is_state=True, voice_style="hindi")
+    assert data["voiceover"].startswith("राजस्थान")
+    assert data["hook"].startswith("Rajasthan walon")

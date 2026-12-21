@@ -100,11 +100,12 @@ Rules:
 - Write in {language}. Simple everyday words, friendly, like an elder brother giving a tip.
 - Slide lines use the form "Label: value" with these labels: {labels}.
 - Never promise selection or a guaranteed job. Never ask anyone to pay for a job.
-- The voiceover is read aloud in about 25 seconds: 55-75 words. End by asking viewers to follow
-  for daily job alerts, share with friends, and check the official link in the caption."""
+- The voiceover is read aloud in about 25 seconds: 55-75 words, written in {voice_language}.
+  End by asking viewers to follow for daily job alerts, share with friends, and check the
+  official link in the caption."""
 
 
-def write_with_claude(jobs: list[dict], style: str, audience: str) -> ReelScript:
+def write_with_claude(jobs: list[dict], style: str, audience: str, voice_style: str) -> ReelScript:
     import anthropic
 
     t = TEXT[style]
@@ -119,7 +120,7 @@ def write_with_claude(jobs: list[dict], style: str, audience: str) -> ReelScript
         fallbacks="default",
         output_config={"effort": "low"},  # short, factual rewrite: low effort is enough
         system=SYSTEM.format(language=LANGUAGE[style], missing=t["missing"],
-                             labels=", ".join(t["label"].values())),
+                             labels=", ".join(t["label"].values()), voice_language=LANGUAGE[voice_style]),
         messages=[{"role": "user", "content": prompt}],
         output_format=ReelScript,
     )
@@ -177,20 +178,29 @@ def build_caption(script: ReelScript, jobs: list[dict], style: str) -> str:
     return "\n".join(lines)[:2200]  # Instagram caption limit
 
 
-def write_script(theme: str, jobs: list[dict], style: str = "hindi", is_state: bool = False) -> dict:
-    if style not in TEXT:
-        raise ValueError(f"style must be one of {list(TEXT)}")
+def write_script(theme: str, jobs: list[dict], style: str = "hindi", is_state: bool = False,
+                 voice_style: str | None = None) -> dict:
+    """style: language on screen. voice_style: language spoken (default: same as on screen)."""
+    voice_style = voice_style or style
+    if style not in TEXT or voice_style not in TEXT:
+        raise ValueError(f"style and voice_style must be one of {list(TEXT)}")
     who = theme if is_state else TEXT[style]["qual"].get(theme, theme)
     audience = f"people from {theme}" if is_state else f"{who} candidates"
     use_claude = os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("JOBRADAR_USE_CLAUDE") == "1"
     source, script = "template", None
     if use_claude:
         try:
-            script, source = write_with_claude(jobs, style, audience), "claude"
+            script, source = write_with_claude(jobs, style, audience, voice_style), "claude"
         except Exception as e:  # never block the pipeline on the LLM
             print(f"  Claude script failed, using template: {e}")
     if script is None:
         script = write_with_template(who, jobs, style, is_state)
+        if voice_style != style:  # same reel, spoken in the voice's language
+            from .updates import STATE_HI
+            spoken_who = (STATE_HI.get(theme, theme) if voice_style == "hindi" else theme) if is_state \
+                else TEXT[voice_style]["qual"].get(theme, theme)
+            spoken = write_with_template(spoken_who, jobs, voice_style, is_state)
+            script.voiceover = spoken.voiceover
     data = script.model_dump()
     for slide, job in zip(data["slides"], jobs):
         slide["last_date"] = job.get("last_date")  # for the "X days left" badge; from code, not the model

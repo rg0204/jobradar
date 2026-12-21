@@ -7,7 +7,9 @@ audience:
 reel:
   max_jobs: 5                    # jobs per reel
   language: "Hindi (Devanagari script)"
-  voice: hi-IN-Neural2-A         # Google TTS voice; hi-IN-Neural2-B is a male voice
+  voice_provider: google         # google (needs GOOGLE_TTS_API_KEY) | macos (free, Mac only)
+  voice: hi-IN-Neural2-A         # google: hi-IN-Neural2-A is female, -B male. macos: Lekha (female Hindi)
+  voice_style: null              # language spoken: hindi | hinglish; null = same as the slides
   music: null                    # path to a royalty-free MP3, or null
 
 design:

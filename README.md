@@ -88,8 +88,12 @@ One wrong last date or a fake notice can lose the channel's trust. So:
 
 - **Claude (step 4):** run `ant auth login`, or set `ANTHROPIC_API_KEY`. Uses `claude-opus-5-5` at low
   effort, with automatic fallback if a request is declined. Roughly a few cents a day at 1-3 reels.
-- **Google Cloud Text-to-Speech (step 5):** enable the API in a Google Cloud project, create an API key,
-  set `GOOGLE_TTS_API_KEY`. The free tier covers far more than a few reels a day.
+- **Voiceover (step 5):** two choices, set per channel with `reel.voice_provider`:
+  - `macos`: the Mac's built-in voices, free, no key. The Rajasthan channel uses **Lekha**, a female
+    Hindi voice. She reads Hindi script best, so that channel sets `voice_style: hindi`: slides stay
+    in Hinglish and the spoken text is in Hindi.
+  - `google`: Google Cloud Text-to-Speech, more natural. Enable the API in a Google Cloud project,
+    create an API key, set `GOOGLE_TTS_API_KEY`. The free tier covers far more than a few reels a day.
 - **Instagram (step 6):**
   1. Switch the Instagram account to Business or Creator and link it to a Facebook Page.
   2. Create an app at developers.facebook.com and add the Instagram Graph API.

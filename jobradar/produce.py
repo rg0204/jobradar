@@ -270,13 +270,15 @@ def render_slides(script: dict, design: dict | None = None) -> list[Image.Image]
 
 
 def render_reel(script: dict, out_dir: Path, design: dict | None = None,
-                voice: str = "hi-IN-Neural2-A", music: str | None = None) -> Path:
+                voice: str = "hi-IN-Neural2-A", music: str | None = None,
+                voice_provider: str = "google", voice_rate=None) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     images = render_slides(script, design)
 
     voice_path = None
     try:
-        voice_path = tts.synthesize(script["voiceover"], out_dir / "voice.mp3", voice=voice)
+        voice_path = tts.synthesize(script["voiceover"], out_dir / "voice.mp3", voice=voice,
+                                    rate=voice_rate, provider=voice_provider)
     except Exception as e:
         print(f"  voiceover skipped: {e}")
     total = audio_seconds(voice_path) + 0.6 if voice_path else None
