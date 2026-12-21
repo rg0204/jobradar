@@ -63,6 +63,20 @@ To add a channel (another state, or a different language), copy `rajasthan.yaml`
 Each reel shows a "X din baaki" badge worked out from the real last date. It turns red at
 5 days or less. The count is from the day the reel is made, so post it the same day.
 
+## Exam-updates reels
+
+When no new job is open, the audience still needs exam news: results, cut-offs, exam dates,
+answer keys, interviews and document checks. This reads the official RSSB and RPSC news lists,
+keeps the last 7 days, and picks the most useful 4 (exams in `updates.boost` first, one per
+exam and type).
+
+```bash
+python -m jobradar updates --channel rajasthan
+```
+
+Titles, dates and PDF links come straight from the official lists. Lists of individual
+candidates (e.g. "Disqualified Candidates") are skipped.
+
 ## Why there is a manual check before publishing
 
 One wrong last date or a fake notice can lose the channel's trust. So:

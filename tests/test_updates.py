@@ -1,0 +1,69 @@
+from datetime import date
+
+import yaml
+
+from jobradar import ROOT, produce, updates
+from tests.test_pipeline import FIX
+
+TODAY = date(2026, 12, 21)
+
+
+def sources():
+    return {s["name"]: s for s in yaml.safe_load((ROOT / "config" / "sources.yaml").read_text())["update_sources"]}
+
+
+def load(conn, monkeypatch):
+    pages = {"https://rssb.rajasthan.gov.in/news": (FIX / "rssb_news.html").read_text(),
+             "https://rpsc.rajasthan.gov.in/": (FIX / "rpsc_home.html").read_text()}
+    monkeypatch.setattr(updates.collect, "fetch", lambda url: pages[url])
+    return updates.collect_updates(conn, list(sources().values()), today=TODAY)
+
+
+def test_collect_reads_dates_and_skips_old_and_private(tmp_path, monkeypatch):
+    conn = updates.connect(tmp_path / "t.db")
+    assert load(conn, monkeypatch) == {"RSSB - News": 5, "RPSC - Home": 3}  # old Forester + disqualified list dropped
+    rows = {r["title"]: dict(r) for r in conn.execute("SELECT * FROM updates")}
+    ras = rows["Result Preamble and Cutoff Marks (Qualified for Mains) for Raj. State And Sub. Services Comb. Comp  Exam - 2026"]
+    assert ras["published"] == "2026-12-21" and ras["exam"] == "RAS Exam - 2026" and ras["category"] == "result"
+    assert ras["url"] == "https://rpsc.rajasthan.gov.in/Static/Result/A.pdf"
+    assert not any("Disqualified" in t for t in rows)
+
+
+def test_categories_and_names():
+    assert updates.categorize("Lab Attendant 2025 : District List for Exam")[0] == "exam_date"
+    assert updates.categorize("Press Note For Question Objection")[0] == "answer_key"
+    assert updates.categorize("Cut-off Marks for Additional Candidates Considered for Document Verification")[0] == "result"
+    assert updates.split_title("Common Eligibility Test(Graduation Level) 2026 : Advertisement regarding Exam Schedule") \
+        == ("CET (Graduation level) 2026", "Advertisement regarding Exam Schedule")
+    assert updates.split_title("Press Note Regarding Interview Dates for Junior Chemist - 2025") \
+        == ("Junior Chemist - 2025", "Press Note Regarding Interview Dates")
+    assert updates.split_title("Model Answer Key for LECTURER - SPECIAL EDUCATION Comp. Exam - 2026 (Sec. Edu. Deptt.) "
+                               "General Studies (Paper-I)")[0] == "Lecturer - Special Education Exam - 2026"
+    assert updates.split_title("Result for Asst. Prof. (Sanskrit College Edu.) - 2024 (Vyakaran)")[0] \
+        == "Asst. Prof. (Sanskrit College Edu.) - 2024"
+    assert updates.split_title("UPPER PRIMARY SCHOOL TEACHER 2025 : Final Recommendation")[0] == "Upper Primary School Teacher 2025"
+
+
+def test_pick_prefers_boosted_exams_and_one_per_exam_type(tmp_path, monkeypatch):
+    conn = updates.connect(tmp_path / "t.db")
+    load(conn, monkeypatch)
+    picked = updates.pick(conn, 4, 7, boost=["cet", "ras", "lab attendant"], today=TODAY)
+    exams = [u["exam"] for u in picked]
+    assert len(picked) == 4 and "RAS Exam - 2026" in exams
+    assert all(u["published"] >= "2026-12-14" for u in picked)  # last 7 days only
+    assert "Upper Primary School Teacher 2025" not in exams      # 11 days old
+
+
+def test_updates_reel_script_and_slides(tmp_path, monkeypatch):
+    conn = updates.connect(tmp_path / "t.db")
+    load(conn, monkeypatch)
+    items = updates.pick(conn, 4, 7, today=TODAY)
+    data = updates.write_script("Rajasthan", items, "hinglish")
+    assert data["hook"] == "Rajasthan exam updates: 4 zaroori khabrein!"
+    for u in items:
+        assert u["url"] in data["caption"]
+    imgs = produce.render_slides(data, {"arch": True, "badge": "RAJASTHAN EXAM UPDATE"})
+    assert len(imgs) == 6
+    updates.mark_used(conn, items)
+    assert updates.pick(conn, 4, 7, today=TODAY) == [] or all(u["id"] not in {i["id"] for i in items}
+                                                               for u in updates.pick(conn, 4, 7, today=TODAY))

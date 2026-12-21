@@ -11,6 +11,7 @@
   python -m jobradar approve ID     mark a draft reel as checked and ready
   python -m jobradar reject ID
   python -m jobradar publish        step 6: post every approved reel to Instagram
+  python -m jobradar updates        exam-updates reel (results, exam dates, answer keys...) from official news
 """
 import argparse
 import os
@@ -20,7 +21,7 @@ from pathlib import Path
 
 import yaml
 
-from . import ROOT, collect, db, produce, rank, script, tag
+from . import ROOT, collect, db, produce, rank, script, tag, updates
 
 OUT = ROOT / "out"
 
@@ -106,6 +107,34 @@ def cmd_make(conn, settings, channel: str | None = None):
     return rid
 
 
+def cmd_updates(settings, db_path: str, channel: str | None = None):
+    cfg = settings.get("updates", {})
+    style = settings.get("reel", {}).get("style", "hinglish")
+    who = settings.get("reel", {}).get("state") or "Sarkari"
+    conn = updates.connect(db_path)
+    report = updates.collect_updates(conn, load_yaml("sources.yaml").get("update_sources", []))
+    for name, result in report.items():
+        print(f"  {name}: {result if isinstance(result, str) else f'{result} new'}")
+    items = updates.pick(conn, cfg.get("max_items", 4), cfg.get("days", 7), cfg.get("boost"))
+    if not items:
+        print("  no new updates in the last few days")
+        return None
+    for u in items:
+        print(f"  - {u['published']}  {u['board']}  {u['exam']}  [{u['category']}]")
+    data = updates.write_script(who, items, style)
+    rid = db.insert_reel(conn, "updates", [u["id"] for u in items], data)
+    updates.mark_used(conn, items)
+    out_dir = OUT / f"reel_{rid:04d}_{channel or 'main'}_updates_{date.today().isoformat()}"
+    design = {**settings.get("design", {}), "badge": cfg.get("badge", "EXAM UPDATE")}
+    video = produce.render_reel(data, out_dir, design, settings.get("reel", {}).get("voice", "hi-IN-Neural2-A"),
+                                settings.get("reel", {}).get("music"))
+    (out_dir / "caption.txt").write_text(data["caption"], encoding="utf-8")
+    db.update_reel(conn, rid, video_path=str(video))
+    print(f"  reel {rid} (exam updates, {len(items)} items): {video}")
+    print(f"  check the video and caption.txt, then: python -m jobradar approve {rid}")
+    return rid
+
+
 def cmd_list(conn):
     for r in db.reels(conn):
         print(f"  #{r['id']:<4} {r['status']:<10} {r['theme']:<9} {len(r['job_ids'])} jobs  {r['video_path'] or ''}")
@@ -129,7 +158,7 @@ def main(argv=None):
     load_env()
     p = argparse.ArgumentParser(prog="jobradar", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["run", "collect", "import", "tag", "rank", "make", "list",
-                                       "approve", "reject", "publish"])
+                                       "approve", "reject", "publish", "updates"])
     p.add_argument("arg", nargs="?", help="CSV path for import, reel id for approve/reject")
     p.add_argument("--db", default=str(db.DEFAULT_DB))
     p.add_argument("--channel", help="channel config in config/channels/, e.g. rajasthan")
@@ -163,6 +192,8 @@ def main(argv=None):
         print(f"  reel {a.arg} {a.command}d")
     elif a.command == "publish":
         cmd_publish(conn)
+    elif a.command == "updates":
+        cmd_updates(settings, a.db, a.channel)
 
 
 if __name__ == "__main__":

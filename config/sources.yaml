@@ -81,3 +81,26 @@ sources:
     include_keywords: *jobwords
     kind: govt
     enabled: false   # mostly JavaScript; plain HTML scraping finds little
+
+# Official news lists for exam-updates reels (python -m jobradar updates).
+# Checked live from an Indian connection on 21 Dec 2026.
+update_sources:
+  - name: RSSB - News
+    board: RSSB
+    type: html
+    url: https://rssb.rajasthan.gov.in/news
+    item_selector: li
+    title_selector: a[href*="news_item"]
+    link_selector: a[href*="news_item"]
+    date_selector: span[style*="bold"]     # "21-12-2026"
+    max_age_days: 14
+    legacy_tls: true
+
+  - name: RPSC - Home
+    board: RPSC
+    type: html
+    url: https://rpsc.rajasthan.gov.in/
+    link_selector: a[href*="/Static/"]
+    date_prefix: true                       # titles start with "21/12/2026 ..."
+    exclude_keywords: [disqualified]        # names of individual candidates: not for social media
+    max_age_days: 14

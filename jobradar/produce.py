@@ -147,7 +147,10 @@ class Canvas:
         """Rounded card: small label on top, big value below. Returns the bottom y."""
         d, draw = self.d, self.draw
         fl, fv = font(30), font(48, True)
-        values = wrap(draw, value, fv, x1 - x0 - 70)[:2]
+        values = wrap(draw, value, fv, x1 - x0 - 70)
+        if len(values) > 2:  # at most 2 lines; show that it was cut
+            values = values[:2]
+            values[1] = values[1].rstrip(" ,.:;-") + "…"
         h = 22 + 42 + len(values) * 62 + 14
         draw.rounded_rectangle([x0, y, x1, y + h], radius=26, fill=rgba(d["card"]))
         draw.text((x0 + 34, y + 20), label.upper(), font=fl, fill=rgba(d["muted"]))
@@ -211,6 +214,8 @@ def job_slide(slide: dict, index: int, design: dict, steps: int, style: str) -> 
             date_txt = date.fromisoformat(slide["last_date"]).strftime("%d/%m")
             y = c.pill(f"{date_txt}  •  {text}", y + 6, rgba(design["urgent"] if urgent else design["ok"]),
                        rgba("#FFFFFF") if urgent else rgba(design["bg_top"]), size=42) + 24
+        elif slide.get("pill"):  # exam updates: the update's type, e.g. "Result / Cut-off"
+            y = c.pill(slide["pill"], y + 6, rgba(design["ok"]), rgba(design["bg_top"]), size=42) + 24
         y += 10
         full, pair = (rows[:-2], rows[-2:]) if len(rows) >= 4 else (rows, [])
         for label, value in full:

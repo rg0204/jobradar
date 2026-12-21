@@ -25,3 +25,11 @@ design:
 
 trends:
   seeds: ["rajasthan job", "rajasthan sarkari naukri", "rssb vacancy", "rajasthan contract job"]
+
+updates:
+  max_items: 4
+  days: 7
+  badge: "RAJASTHAN EXAM UPDATE"
+  # Exams most of this channel's audience takes: these go first.
+  boost: [cet, patwari, ldc, junior assistant, police, constable, driver, conductor, lab attendant,
+          lab assistant, forester, village development, vdo, fourth class, teacher, ras, computer instructor]
