@@ -82,6 +82,8 @@ PROVIDERS = {"macos": synthesize_macos, "google": synthesize_google, "sarvam": s
 
 def synthesize(text: str, out_path: Path, voice: str = "hi-IN-Neural2-A", rate=None,
                provider: str = "google") -> Path | None:
+    if provider == "none":
+        return None
     if provider not in PROVIDERS:
         raise ValueError(f"voice_provider must be one of {list(PROVIDERS)}")
     return PROVIDERS[provider](text, out_path, voice, rate)

@@ -10,6 +10,7 @@ Optional per source:
   include_keywords / exclude_keywords - keep / drop titles containing these words
   max_age_days  - skip items published longer ago than this
   fetch_detail  - open each job's page or PDF to find last date, salary, qualification
+  detail_refresh_days - recheck unused notices after this many days (default 7)
   legacy_tls    - for old government servers that need legacy TLS renegotiation
                   (certificates are still checked)
 
@@ -23,6 +24,7 @@ import time
 import urllib.robotparser
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from urllib.parse import urljoin, urlparse
 
 import certifi
@@ -57,11 +59,15 @@ def allowed_by_robots(url: str) -> bool:
     base = "{0.scheme}://{0.netloc}".format(urlparse(url))
     if base not in _robots:
         rp = urllib.robotparser.RobotFileParser()
-        try:
-            resp = _session.get(base + "/robots.txt", timeout=TIMEOUT)
-            rp.parse(resp.text.splitlines() if resp.status_code == 200 else [])
-        except requests.RequestException:
-            rp.parse([])  # robots.txt unreachable: treat as no rules
+        resp = _session.get(base + "/robots.txt", timeout=TIMEOUT)
+        if resp.status_code in (404, 410):
+            rp.parse([])
+        elif resp.status_code in (401, 403):
+            rp.disallow_all = True
+        else:
+            # Let collection report a rate limit or outage and try again next run.
+            resp.raise_for_status()
+            rp.parse(resp.text.splitlines())
         _robots[base] = rp
     return _robots[base].can_fetch(USER_AGENT, url)
 
@@ -115,11 +121,21 @@ def parse_rss(xml_text: str, source: dict) -> list[dict]:
     jobs = []
     for it in items:
         title = _text(it, "title", f"{atom}title")
-        link = _text(it, "link", f"{atom}link")
+        link = _text(it, "link")
+        if not link:
+            # Atom often puts its API/self link before the human-readable notice.
+            link = next((a.get("href") for a in it.findall(f"{atom}link")
+                         if a.get("rel", "alternate") == "alternate" and a.get("href")), "")
+        link = urljoin(source.get("url", ""), link) if link else ""
         if not title or not link:
             continue
         summary = BeautifulSoup(_text(it, "description", f"{atom}summary"), "html.parser").get_text(" ", strip=True)
-        jobs.append(_job(source, title, link, summary, _text(it, "pubDate", f"{atom}updated") or None))
+        raw_date = _text(it, "pubDate", f"{atom}published", f"{atom}updated")
+        try:
+            published = parsedate_to_datetime(raw_date).date().isoformat()
+        except (ValueError, TypeError, OverflowError):
+            published = to_iso_date(raw_date)
+        jobs.append(_job(source, title, link, summary, published))
     return jobs
 
 
@@ -191,7 +207,8 @@ def pdf_text(data: bytes, max_pages: int = 4) -> str:
 def detail_text(url: str, max_chars: int = 6000) -> str:
     """Visible text of a job's own page or PDF, used to find dates, salary and qualification."""
     resp = _get(url)
-    if url.lower().endswith(".pdf") or "pdf" in resp.headers.get("Content-Type", ""):
+    if (urlparse(url).path.lower().endswith(".pdf") or "pdf" in resp.headers.get("Content-Type", "").lower()
+            or resp.content.startswith(b"%PDF-")):
         return " ".join(pdf_text(resp.content).split())[:max_chars]
     soup = BeautifulSoup(resp.text, "html.parser")
     for t in soup(["script", "style", "nav", "header", "footer"]):
@@ -202,23 +219,75 @@ def detail_text(url: str, max_chars: int = 6000) -> str:
 PARSERS = {"rss": parse_rss, "html": parse_html, "json": parse_json}
 
 
+def refresh_notice(conn, job: dict, source: dict, delay: float, today: date) -> str:
+    """Recover missing detail and recheck a still-listed notice while it is unused."""
+    jid = db.job_id(job["url"])
+    old = conn.execute(
+        "SELECT j.title, j.published, j.summary, d.listing_summary, d.checked_on "
+        "FROM jobs j LEFT JOIN notice_details d ON d.job_id = j.id "
+        "WHERE j.id = ? AND j.source = ? AND j.used_in_reel = 0", (jid, job["source"])
+    ).fetchone()
+    if old is None:
+        return "skipped"
+    summary = job.get("summary", "")
+    changed_listing = ((old["title"], old["published"]) != (job["title"], job.get("published"))
+                       or (old["listing_summary"] is not None and old["listing_summary"] != summary))
+    if old["checked_on"] and not changed_listing:
+        age = (today - date.fromisoformat(old["checked_on"])).days
+        if age < source.get("detail_refresh_days", 7):
+            return "skipped"
+
+    time.sleep(delay)
+    try:
+        text = detail_text(job["url"])
+        if not text.strip():
+            raise ValueError("no readable text in the notice")
+        combined = (summary + " " + text).strip()
+        result = "checked"
+    except Exception as exc:  # a bad page or PDF must not stop the source
+        print(f"  detail unavailable for {job['url']}: {exc}")
+        if not changed_listing:
+            return "failed"  # retain the previous text, if any, and retry next run
+        # A revised listing invalidates the facts extracted from its old document.
+        combined = summary
+        result = "failed"
+
+    with conn:
+        if changed_listing or combined != old["summary"]:
+            # The normal tag step picks up NULL job_type; old dates/scores must
+            # not qualify the changed notice for a reel in the meantime.
+            conn.execute(
+                "UPDATE jobs SET title = ?, published = ?, summary = ?, qualifications = '[]', states = '[]', "
+                "salary = NULL, last_date = NULL, job_type = NULL, vacancies = NULL, score = 0 "
+                "WHERE id = ? AND used_in_reel = 0", (job["title"], job.get("published"), combined, jid)
+            )
+        if result == "checked":
+            conn.execute("INSERT OR REPLACE INTO notice_details (job_id, listing_summary, checked_on) VALUES (?,?,?)",
+                         (jid, summary, today.isoformat()))
+        else:
+            conn.execute("DELETE FROM notice_details WHERE job_id = ?", (jid,))
+    return result
+
+
 def collect_source(conn, source: dict, delay: float = 2.0, today: date | None = None) -> int:
     today = today or date.today()
     if source.get("legacy_tls"):
         use_legacy_tls(source["url"])
-    jobs = PARSERS[source["type"]](fetch(source["url"]), source)
-    jobs = [j for j in jobs if keep(j, source, today)][: source.get("max_items", 50)]
-    new = 0
+    rows = PARSERS[source["type"]](fetch(source["url"]), source)
+    unique = {}
+    for job in rows:
+        if keep(job, source, today):
+            unique.setdefault(job["url"], job)
+    jobs = list(unique.values())[: source.get("max_items", 50)]
+    new = checked = failed = 0
     for job in jobs:
-        if db.insert_job(conn, job):
-            new += 1
-            if source.get("fetch_detail"):
-                time.sleep(delay)
-                try:
-                    text = detail_text(job["url"])
-                    db.update_job(conn, db.job_id(job["url"]), summary=(job.get("summary", "") + " " + text).strip())
-                except Exception as e:  # a bad page or PDF must not stop the source
-                    print(f"  detail skipped for {job['url']}: {e}")
+        new += db.insert_job(conn, job)
+        if source.get("fetch_detail"):
+            result = refresh_notice(conn, job, source, delay, today)
+            checked += result == "checked"
+            failed += result == "failed"
+    print(f"  {source['name']}: {len(rows)} listings read, {len(jobs)} in scope, "
+          f"{checked} details checked, {failed} unavailable")
     return new
 
 

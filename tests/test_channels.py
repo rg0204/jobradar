@@ -18,7 +18,7 @@ def _load(conn):
 def test_state_pick_puts_state_jobs_before_all_india(tmp_path):
     conn = db.connect(tmp_path / "t.db")
     _load(conn)
-    theme, jobs = rank.pick_reel_jobs(db.all_jobs(conn), 4, state="Rajasthan")
+    theme, jobs = rank.pick_reel_jobs(db.all_jobs(conn), 4, state="Rajasthan", today=date(2026, 12, 20))
     assert theme == "Rajasthan"
     states = [j["states"] for j in jobs]
     assert states[-1] == ["All India"] and all("Rajasthan" in s for s in states[:-1])
@@ -27,7 +27,7 @@ def test_state_pick_puts_state_jobs_before_all_india(tmp_path):
 def test_hinglish_template_is_roman_script(tmp_path):
     conn = db.connect(tmp_path / "t.db")
     _load(conn)
-    theme, jobs = rank.pick_reel_jobs(db.all_jobs(conn), 4, state="Rajasthan")
+    theme, jobs = rank.pick_reel_jobs(db.all_jobs(conn), 4, state="Rajasthan", today=date(2026, 12, 20))
     data = script.write_script(theme, jobs, "hinglish", is_state=True)
     text = data["hook"] + data["voiceover"] + " ".join(l for s in data["slides"] for l in s["lines"])
     assert not any("\u0900" <= ch <= "\u097f" for ch in text)  # no Devanagari
@@ -55,7 +55,7 @@ def test_channel_settings_override_defaults():
 def test_slides_render_for_both_styles(tmp_path):
     conn = db.connect(tmp_path / "t.db")
     _load(conn)
-    theme, jobs = rank.pick_reel_jobs(db.all_jobs(conn), 4, state="Rajasthan")
+    theme, jobs = rank.pick_reel_jobs(db.all_jobs(conn), 4, state="Rajasthan", today=date(2026, 12, 20))
     for style in ("hindi", "hinglish"):
         imgs = produce.render_slides(script.write_script(theme, jobs, style, is_state=True),
                                      cli.load_settings("rajasthan")["design"])
@@ -65,7 +65,7 @@ def test_slides_render_for_both_styles(tmp_path):
 def test_job_reel_voice_in_hindi_with_hinglish_slides(tmp_path):
     conn = db.connect(tmp_path / "t.db")
     _load(conn)
-    theme, jobs = rank.pick_reel_jobs(db.all_jobs(conn), 4, state="Rajasthan")
+    theme, jobs = rank.pick_reel_jobs(db.all_jobs(conn), 4, state="Rajasthan", today=date(2026, 12, 20))
     data = script.write_script(theme, jobs, "hinglish", is_state=True, voice_style="hindi")
     assert data["voiceover"].startswith("राजस्थान")
     assert data["hook"].startswith("Rajasthan walon")

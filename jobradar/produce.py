@@ -3,7 +3,7 @@
 Pillow draws one image per slide (hook, one per job, outro); FFmpeg joins them
 with the voiceover and optional background music.
 
-Made to be read in 3 seconds on a phone:
+Designed for reading on a phone:
   - progress bar at the top, so viewers know how many jobs are left
   - each fact on its own card: small label, big value
   - a coloured "X din baaki" badge from the real last date (red when 5 days or less)
@@ -33,13 +33,17 @@ DEFAULT_DESIGN = {
 }
 
 UI = {
-    "hindi": {"sub": "पूरी जानकारी अगली स्लाइड में", "follow_top": "रोज़ नई जॉब अपडेट के लिए",
-              "follow": "FOLLOW करें", "share": "दोस्तों को SHARE करें", "link": "ऑफिशियल लिंक कैप्शन में",
-              "warn": "नौकरी के लिए किसी को पैसे न दें", "days": "सिर्फ {n} दिन बाकी", "today": "आज आखिरी दिन!",
+    "hindi": {"sub": "पूरी जानकारी अगली स्लाइड में", "before_apply": "आवेदन से पहले",
+              "check_job": "अपनी योग्यता और ज़रूरी दस्तावेज़ जाँचें।",
+              "exam_notice": "परीक्षा का नोटिस", "check_exam": "परीक्षा का नाम, वर्ष और तारीख मिलाएँ।",
+              "link": "नोटिस का लिंक कैप्शन में है",
+              "days": "सिर्फ {n} दिन बाकी", "today": "आज आखिरी दिन!",
               "tomorrow": "कल आखिरी दिन!"},
-    "hinglish": {"sub": "Poori details agle slides mein", "follow_top": "Daily job alerts ke liye",
-                 "follow": "FOLLOW karo", "share": "Doston ko SHARE karo", "link": "Official link caption mein",
-                 "warn": "Naukri ke liye kisi ko paise mat do", "days": "Sirf {n} din baaki",
+    "hinglish": {"sub": "Poori details agle slides mein", "before_apply": "Apply karne se pehle",
+                 "check_job": "Apni qualification aur documents check karo.",
+                 "exam_notice": "Exam notice", "check_exam": "Exam ka naam, saal aur date mila lo.",
+                 "link": "Notice ka link caption mein hai",
+                 "days": "Sirf {n} din baaki",
                  "today": "Aaj last day!", "tomorrow": "Kal last day!"},
 }
 
@@ -179,8 +183,12 @@ def hook_slide(script: dict, design: dict, steps: int) -> Image.Image:
 
     def build(c: Canvas, y: int) -> int:
         y0 = y
-        y = c.text_block([script["hook"]], font(100, True), y, rgba(design["text"]))
-        y = c.pill(ui["sub"], y + 50, rgba(design["accent"])[:3] + (40,), rgba(design["accent"]), size=42)
+        spotlight = script.get("deadline_spotlight")
+        y = c.text_block([script["hook"]], font(76 if spotlight else 100, True), y, rgba(design["text"]))
+        if spotlight:
+            y = c.card(script["deadline_label"], spotlight, y + 30)
+        else:
+            y = c.pill(ui["sub"], y + 50, rgba(design["accent"])[:3] + (40,), rgba(design["accent"]), size=42)
         return y - y0
 
     return _centered(build, design, 0, steps)
@@ -206,7 +214,8 @@ def job_slide(slide: dict, index: int, design: dict, steps: int, style: str) -> 
 
     def build(c: Canvas, y: int) -> int:
         y0 = y
-        c.draw.text((W / 2, y), f"#{index}", font=font(40, True), fill=rgba(design["muted"]), anchor="ma")
+        kicker = f"#{index}  •  {slide['location']}" if slide.get("location") else f"#{index}"
+        c.draw.text((W / 2, y), kicker, font=font(40, True), fill=rgba(design["muted"]), anchor="ma")
         y = c.text_block([slide["headline"]], headline_font(c, slide["headline"]), y + 58, rgba(design["accent"]),
                          max_width=W - 2 * MARGIN - 60)
         if badge:
@@ -233,11 +242,12 @@ def outro_slide(script: dict, design: dict, steps: int) -> Image.Image:
 
     def build(c: Canvas, y: int) -> int:
         y0 = y
-        y = c.text_block([ui["follow_top"]], font(64, True), y, rgba(design["text"]))
-        y = c.pill(ui["follow"], y + 30, rgba(design["accent"]), rgba(design["bg_top"]), size=64)
-        y = c.pill(ui["share"], y + 30, None, rgba(design["text"]), size=50, outline=rgba(design["text"]))
-        y = c.text_block([ui["link"]], font(48), y + 60, rgba(design["accent"]))
-        y = c.text_block([ui["warn"]], font(40), y + 10, rgba(design["muted"]))
+        is_update = script.get("kind") == "updates"
+        label = ui["exam_notice" if is_update else "before_apply"]
+        y = c.pill(label, y, rgba(design["accent"]), rgba(design["bg_top"]), size=48)
+        action = ui["check_exam" if is_update else "check_job"]
+        y = c.text_block([action], font(72, True), y + 34, rgba(design["text"]))
+        y = c.text_block([ui["link"]], font(48), y + 32, rgba(design["accent"]))
         return y - y0
 
     return _centered(build, design, steps - 1, steps)
@@ -250,12 +260,19 @@ def audio_seconds(path: Path) -> float:
     return float(out.stdout.strip())
 
 
-def slide_durations(n_jobs: int, total: float | None) -> list[float]:
-    if total is None:
-        return [2.5] + [4.5] * n_jobs + [3.0]
-    edge = max(2.0, total * 0.12)
-    middle = max(3.0, (total - 2 * edge) / max(1, n_jobs))
-    return [edge] + [middle] * n_jobs + [edge]
+def slide_durations(n_jobs: int, total: float | None, script: dict | None = None) -> list[float]:
+    """Reserve reading time for each slide and distribute any extra narration time."""
+    durations = [2.5] + [4.5] * n_jobs + [3.0]
+    if script:
+        hook = f"{script['hook']} {script.get('deadline_label', '')} {script.get('deadline_spotlight', '')}"
+        texts = [hook, *(" ".join([s["headline"], *s["lines"], s.get("pill", ""), s.get("location", "")])
+                         for s in script["slides"])]
+        for i, text in enumerate(texts):
+            durations[i] = max(durations[i], min(10.0, 0.8 + len(text.split()) / 3.0))
+    reading_time = sum(durations)
+    if total and total > reading_time:
+        return [d * total / reading_time for d in durations]
+    return durations
 
 
 def render_slides(script: dict, design: dict | None = None) -> list[Image.Image]:
@@ -282,7 +299,7 @@ def render_reel(script: dict, out_dir: Path, design: dict | None = None,
     except Exception as e:
         print(f"  voiceover skipped: {e}")
     total = audio_seconds(voice_path) + 0.6 if voice_path else None
-    durations = slide_durations(len(script["slides"]), total)
+    durations = slide_durations(len(script["slides"]), total, script)
 
     lines = []
     for i, (img, sec) in enumerate(zip(images, durations)):

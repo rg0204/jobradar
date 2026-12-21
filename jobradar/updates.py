@@ -60,7 +60,7 @@ TEXT = {
 
 # What the voice says for each type. Kept general on purpose: the official PDF has the details.
 SPOKEN = {
-    "hindi": {"result": "रिजल्ट और कट-ऑफ जारी हुआ", "admit": "एडमिट कार्ड जारी हुआ",
+    "hindi": {"result": "चयन प्रक्रिया पर बोर्ड की सूचना आई है", "admit": "एडमिट कार्ड के बारे में बोर्ड की सूचना आई है",
               "exam_date": "एग्ज़ाम की तारीख या सेंटर की जानकारी आई है",
               "answer_key": "आंसर की या आपत्ति की जानकारी आई है", "interview": "इंटरव्यू की जानकारी आई है",
               "dv": "डॉक्यूमेंट वेरिफिकेशन की जानकारी आई है", "form": "फॉर्म या भर्ती का अपडेट आया है",
@@ -68,7 +68,7 @@ SPOKEN = {
               "intro": "{who} वालों, इस हफ्ते के {n} ज़रूरी एग्ज़ाम अपडेट।",
               "outro": "पूरी जानकारी स्क्रीन पर देखो, ऑफिशियल PDF का लिंक कैप्शन में है। "
                        "रोज़ अपडेट के लिए फॉलो करो, और दोस्तों को शेयर करो।"},
-    "hinglish": {"result": "result aur cut-off jaari hua", "admit": "admit card jaari hua",
+    "hinglish": {"result": "selection process par board ka notice aaya hai", "admit": "admit card ke baare mein board ka notice aaya hai",
                  "exam_date": "exam date ya center ki jaankari aayi hai",
                  "answer_key": "answer key ya objection ki jaankari aayi hai", "interview": "interview ki jaankari aayi hai",
                  "dv": "document verification ki jaankari aayi hai", "form": "form ya bharti ka update aaya hai",
@@ -183,9 +183,12 @@ def pick(conn, max_items: int = 4, days: int = 7, boost: list[str] | None = None
          today: date | None = None) -> list[dict]:
     """Most useful unused updates from the last `days` days: one per exam + type, mass exams first."""
     today = today or date.today()
-    since = (today - timedelta(days=days)).isoformat()
+    if days < 1 or max_items < 1:
+        return []
+    since = (today - timedelta(days=days - 1)).isoformat()
     rows = [dict(r) for r in conn.execute(
-        "SELECT * FROM updates WHERE used_in_reel = 0 AND published >= ? ORDER BY published DESC", (since,))]
+        "SELECT * FROM updates WHERE used_in_reel = 0 AND published BETWEEN ? AND ? ORDER BY published DESC",
+        (since, today.isoformat()))]
     boost = [b.lower() for b in boost or []]
 
     def score(u):
@@ -217,16 +220,22 @@ def write_script(who: str, items: list[dict], style: str = "hinglish", voice_sty
         slides.append({"headline": u["exam"], "lines": lines, "pill": label(u["category"], style), "last_date": None})
     caption = [t["caption"].format(who=who), ""]
     for i, u in enumerate(items, 1):
-        caption.append(f"{i}. {u['exam']}: {label(u['category'], style)}\n   "
+        caption.append(f"{i}. {u['exam']}: {u['what'] or label(u['category'], style)}\n   "
                        f"{date.fromisoformat(u['published']).strftime('%d/%m/%Y')} | Official: {u['url']}")
     tag = who.lower().replace(" ", "")
-    hashtags = [f"{tag}exam", f"{tag}govtjobs", "rssb", "rpsc", "examupdate", "sarkarinaukri", "result", "admitcard"]
-    caption += ["", "⚠️ " + t["warning"], "", " ".join("#" + h for h in hashtags)]
+    boards = dict.fromkeys(u["board"].lower() for u in items if u["board"])
+    hashtags = [f"{tag}exam", *boards, "examupdate"]
+    body = "\n".join(caption)
+    if len(body) > 2200:
+        raise ValueError("Exam notice links and details exceed the caption limit. Reduce updates.max_items.")
+    for extra in ("⚠️ " + t["warning"], " ".join("#" + h for h in hashtags)):
+        if len(body) + len(extra) + 2 <= 2200:
+            body += "\n\n" + extra
     return {
         "hook": t["hook"].format(who=who, n=len(items)),
         "slides": slides,
         "voiceover": voiceover(who, items, voice_style or style),
-        "caption": "\n".join(caption)[:2200],
+        "caption": body,
         "hashtags": hashtags,
         "written_by": "template",
         "style": style,

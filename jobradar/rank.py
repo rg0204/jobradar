@@ -6,46 +6,24 @@ Trend keywords come from:
   - config/trends.txt (your own list; always works)
   - Google/YouTube autocomplete for seed terms (unofficial endpoint; skipped if it fails)
 """
-import json
 import math
-import re
 from datetime import date, datetime
 
 import requests
 
-SUGGEST_URL = "https://suggestqueries.google.com/complete/search"
+from . import trends as topic_signals
 
 
 def autocomplete(seed: str, youtube: bool = True) -> list[str]:
-    params = {"client": "firefox", "q": seed, "hl": "hi"}
-    if youtube:
-        params["ds"] = "yt"
     try:
-        resp = requests.get(SUGGEST_URL, params=params, timeout=10)
-        resp.raise_for_status()
-        return [s.lower() for s in json.loads(resp.text)[1]]
-    except (requests.RequestException, ValueError, IndexError):
+        return topic_signals.autocomplete(seed, youtube=youtube)
+    except (requests.RequestException, ValueError):
         return []
 
 
 def trend_keywords(manual: list[str], seeds: list[str], use_autocomplete: bool = True) -> list[str]:
-    words = {w.strip().lower() for w in manual if w.strip()}
-    if use_autocomplete:
-        for seed in seeds:
-            for phrase in autocomplete(seed):
-                if not re.search(JOB_WORDS, phrase) or re.search(NOISE, phrase):
-                    continue  # e.g. "sarkari naukri song" is not a job search
-                # keep the distinctive words, e.g. "railway", "anganwadi", "bihar"
-                words.update(t for t in re.findall(r"[a-z\u0900-\u097f]{4,}", phrase)
-                             if t not in STOPWORDS)
-    return sorted(words)
-
-
-JOB_WORDS = r"job|naukri|vacanc|bharti|recruit|नौकरी|भर्ती|जॉब"
-NOISE = r"song|movie|film|series|web ?series|motivation|status|video|gana|गाना|shayari|comedy|kumar"
-STOPWORDS = {"from", "home", "work", "full", "time", "part", "sector", "with", "kaun", "kaise", "kya", "list", "हिंदी", "सरकारी", "नौकरी","jobs", "job", "vacancy", "vacancies", "recruitment", "sarkari", "naukri", "pass",
-             "form", "apply", "online", "kaise", "2025", "2026", "2027", "latest", "new", "today",
-             "notification", "bharti", "with", "salary", "govt", "government", "private", "company"}
+    settings = {"seeds": seeds, "use_autocomplete": use_autocomplete}
+    return sorted(topic_signals.discover(manual, settings).terms)
 
 
 def days_left(last_date: str | None, today: date) -> int | None:
@@ -78,30 +56,34 @@ def score_job(job: dict, audience: dict, trends: list[str], today: date | None =
     if job.get("vacancies"):
         score += min(3, math.log10(job["vacancies"]))
 
-    title = job["title"].lower()
-    score += min(3, sum(1 for t in trends if t in title))
+    score += min(3, sum(topic_signals.matches(job["title"], term) for term in trends))
     if not job.get("qualifications"):
         score -= 1  # hard to explain in a reel without knowing who can apply
     return round(score, 2)
 
 
-def pick_reel_jobs(jobs: list[dict], max_jobs: int = 5, state: str | None = None) -> tuple[str, list[dict]]:
-    """Pick the best unused jobs for one reel.
+def eligible_jobs(jobs: list[dict], state: str | None, today: date) -> list[dict]:
+    """Only unused, positively ranked notices still open on the day of selection."""
+    fresh = []
+    for job in jobs:
+        left = days_left(job.get("last_date"), today)
+        if left is None or left < 0 or job["used_in_reel"] or job["score"] <= 0:
+            continue
+        states = job.get("states") or []
+        if state and state not in states and "All India" not in states:
+            continue
+        fresh.append(job)
+    return sorted(fresh, key=lambda j: (bool(state and state not in (j.get("states") or [])), -j["score"]))
 
-    With a state (a state channel, e.g. Rajasthan): that state's jobs first, then
-    All-India jobs its people can also apply for. Theme = the state.
-    Without: group by qualification, e.g. all '12th pass' jobs.
-    """
-    # Only jobs with a confirmed, future last date: a closed job must never reach a reel.
-    fresh = [j for j in jobs if j["score"] > 0 and not j["used_in_reel"] and j.get("last_date")]
-    fresh.sort(key=lambda j: j["score"], reverse=True)
-    if state:
-        local = [j for j in fresh if state in (j.get("states") or [])]
-        national = [j for j in fresh if "All India" in (j.get("states") or [])]
-        picked = (local + national)[:max_jobs]
-        return (state, picked) if picked else ("", [])
+
+def pick_reel_jobs(jobs: list[dict], max_jobs: int = 5, state: str | None = None,
+                   today: date | None = None) -> tuple[str, list[dict]]:
+    """Pick one state or qualification theme for the best open, unused jobs."""
+    fresh = eligible_jobs(jobs, state, today or date.today())
     if not fresh:
         return "", []
+    if state:
+        return state, fresh[:max_jobs]
     by_qual: dict[str, list[dict]] = {}
     for j in fresh:
         for q in j.get("qualifications") or ["Any"]:

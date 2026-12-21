@@ -46,7 +46,7 @@ def test_jobs_without_last_date_never_reach_a_reel(tmp_path):
         db.insert_job(conn, {"source": "s", "title": title, "url": f"https://x/{title}"})
         db.update_job(conn, db.job_id(f"https://x/{title}"), qualifications=["12th"], states=["Rajasthan"],
                       last_date=last, job_type="govt", score=10)
-    _, jobs = rank.pick_reel_jobs(db.all_jobs(conn), 5, state="Rajasthan")
+    _, jobs = rank.pick_reel_jobs(db.all_jobs(conn), 5, state="Rajasthan", today=TODAY)
     assert [j["title"] for j in jobs] == ["Dated job"]
 
 

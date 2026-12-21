@@ -67,3 +67,17 @@ def test_updates_reel_script_and_slides(tmp_path, monkeypatch):
     updates.mark_used(conn, items)
     assert updates.pick(conn, 4, 7, today=TODAY) == [] or all(u["id"] not in {i["id"] for i in items}
                                                                for u in updates.pick(conn, 4, 7, today=TODAY))
+
+
+def test_updates_keep_publication_window_and_notice_meaning(tmp_path, monkeypatch):
+    conn = updates.connect(tmp_path / "t.db")
+    load(conn, monkeypatch)
+    item = updates.pick(conn, 1, 1, today=TODAY)[0]
+    assert item["published"] == TODAY.isoformat()
+    conn.execute("UPDATE updates SET published = '2026-12-22'")
+    assert updates.pick(conn, 4, 7, today=TODAY) == []
+    item.update(category="admit", exam="Driver 2024", what="Revised admit card instructions", board="RSSB")
+    data = updates.write_script("Rajasthan", [item])
+    assert "Revised admit card instructions" in data["caption"]
+    assert "admit card jaari hua" not in data["voiceover"]
+    assert "rpsc" not in data["hashtags"]

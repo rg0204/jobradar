@@ -28,6 +28,11 @@ CREATE TABLE IF NOT EXISTS jobs (
     score REAL DEFAULT 0,
     used_in_reel INTEGER DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS notice_details (
+    job_id TEXT PRIMARY KEY REFERENCES jobs(id),
+    listing_summary TEXT NOT NULL,
+    checked_on TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS reels (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at TEXT NOT NULL,
@@ -98,13 +103,19 @@ def all_jobs(conn, where: str = "1=1", params=()) -> list[dict]:
     return [_row(r) for r in conn.execute(f"SELECT * FROM jobs WHERE {where}", params)]
 
 
-def insert_reel(conn, theme: str, job_ids: list[str], script: dict) -> int:
+def reserve_reel(conn, theme: str, item_ids: list[str], script: dict, *, exam_updates: bool) -> int:
+    """Claim inputs and allocate the draft ID inside the caller's transaction."""
+    table = "updates" if exam_updates else "jobs"
+    claimed = conn.executemany(
+        f"UPDATE {table} SET used_in_reel = 1 WHERE id = ? AND used_in_reel = 0",
+        [(item_id,) for item_id in item_ids],
+    )
+    if claimed.rowcount != len(item_ids):
+        raise ValueError("Another draft already used one of the selected notices. Run again to pick fresh items.")
     cur = conn.execute(
         "INSERT INTO reels (created_at, theme, job_ids, script) VALUES (?, ?, ?, ?)",
-        (now(), theme, json.dumps(job_ids), json.dumps(script, ensure_ascii=False)),
+        (now(), theme, json.dumps(item_ids), json.dumps(script, ensure_ascii=False)),
     )
-    conn.executemany("UPDATE jobs SET used_in_reel = 1 WHERE id = ?", [(j,) for j in job_ids])
-    conn.commit()
     return cur.lastrowid
 
 

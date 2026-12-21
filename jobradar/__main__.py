@@ -6,6 +6,7 @@
   python -m jobradar import FILE    add jobs by hand from a CSV (title,url,...)
   python -m jobradar tag            step 2
   python -m jobradar rank           step 3, prints the top jobs
+  python -m jobradar trends         show topic evidence and open notices; --offline uses local data only
   python -m jobradar make           steps 4+5: script + video for the best unused jobs
   python -m jobradar list           show reels and their status
   python -m jobradar approve ID     mark a draft reel as checked and ready
@@ -19,10 +20,16 @@ import os
 import sys
 from datetime import date
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
+# Install the operating system's trust store before HTTP clients create their contexts.
+if __name__ == "__main__":
+    import truststore
+    truststore.inject_into_ssl()
 
 import yaml
 
-from . import ROOT, collect, db, produce, rank, script, tag, updates
+from . import ROOT, collect, db, produce, rank, script, tag, trends, updates
 
 OUT = ROOT / "out"
 
@@ -78,37 +85,121 @@ def cmd_collect(conn, settings):
 
 
 def cmd_tag(conn, settings):
-    jobs = db.all_jobs(conn, "job_type IS NULL")
+    jobs = db.all_jobs(conn, "used_in_reel = 0")
+    changed = 0
     for j in jobs:
-        db.update_job(conn, j["id"], **tag.tag_job(j))
-    print(f"  tagged {len(jobs)} jobs")
+        facts = tag.tag_job(j)
+        if any(j[key] != value for key, value in facts.items()):
+            db.update_job(conn, j["id"], **facts, score=0)
+            changed += 1
+    print(f"  checked {len(jobs)} unused jobs, updated tags for {changed}")
 
 
-def cmd_rank(conn, settings, show: int = 10):
-    t = settings.get("trends", {})
-    trends = rank.trend_keywords(manual_trends(), t.get("seeds", []), t.get("use_autocomplete", True))
+def topic_signals(settings, offline):
+    signals = trends.discover(manual_trends(), settings.get("trends", {}), offline)
+    for warning in signals.warnings:
+        print(f"  {warning}", file=sys.stderr)
+    return signals
+
+
+def scored_jobs(conn, settings, terms):
     jobs = db.all_jobs(conn)
-    for j in jobs:
-        db.update_job(conn, j["id"], score=rank.score_job(j, settings.get("audience", {}), trends))
-    print(f"  ranked {len(jobs)} jobs with {len(trends)} trend keywords")
-    for j in sorted(db.all_jobs(conn, "score > 0 AND used_in_reel = 0"), key=lambda j: -j["score"])[:show]:
-        print(f"  {j['score']:5.1f}  {j['title'][:70]}  | {','.join(j['qualifications'])} | last {j['last_date'] or '?'}")
+    for job in jobs:
+        job["score"] = rank.score_job(job, settings.get("audience", {}), terms)
+    return jobs
 
 
-def cmd_make(conn, settings, channel: str | None = None):
+def cmd_rank(conn, settings, show: int = 10, offline: bool = False):
+    signals = topic_signals(settings, offline)
+    jobs = scored_jobs(conn, settings, list(signals.terms))
+    for job in jobs:
+        db.update_job(conn, job["id"], score=job["score"])
+    print(f"  ranked {len(jobs)} jobs with {len(signals.terms)} topic keywords")
+    for j in rank.eligible_jobs(jobs, settings.get("reel", {}).get("state"), date.today())[:show]:
+        print(f"  {j['score']:5.1f}  {j['title'][:70]}  | {','.join(j['qualifications'])} | last {j['last_date']}")
+
+
+def topic_inventory(conn, settings):
+    # The preview and its draft use the same order even if live search signals change.
+    jobs = scored_jobs(conn, settings, manual_trends())
+    return rank.eligible_jobs(jobs, settings.get("reel", {}).get("state"), date.today())
+
+
+def cmd_trends(conn, settings, offline=False):
+    signals = topic_signals(settings, offline)
+    reel = settings.get("reel", {})
+    eligible = topic_inventory(conn, settings)
+    noun = "notice" if len(eligible) == 1 else "notices"
+    print(f"{len(eligible)} open, unused {noun} for this channel")
+    if not eligible:
+        print("Collect and tag notices with an application deadline to see reel ideas.")
+        return
+    ideas = trends.reel_ideas(signals, eligible)
+    if signals.google_query_count is not None:
+        matched = sum("Google Trends India" in evidence for _, evidence, _ in ideas)
+        print(f"Google Trends India: {matched} matching topics from {signals.google_query_count} feed queries")
+        print("Search trend source: https://trends.google.com/trending?geo=IN")
+    if not ideas:
+        print("No topics match these notices. Review their titles or add a term to config/trends.txt.")
+    for topic, evidence, notices in ideas[:8]:
+        noun = "notice" if len(notices) == 1 else "notices"
+        print(f"\n{topic} ({len(notices)} matching {noun})")
+        for source, detail in evidence.items():
+            print(f"  {source}: {detail}")
+        for job in notices[:reel.get("max_jobs", 5)]:
+            print(f"  - {job['title']} | last date {job['last_date']} | {job['url']}")
+
+
+def save_draft(conn, theme, items, data, settings, channel, *, exam_updates=False):
+    """Finish the video before consuming notices, including when two runs overlap."""
+    OUT.mkdir(parents=True, exist_ok=True)
+    design = settings.get("design", {})
+    if exam_updates:
+        design = {**design, "badge": settings.get("updates", {}).get("badge", "EXAM UPDATE")}
+    with TemporaryDirectory(dir=OUT) as tmp:
+        staged = Path(tmp) / "draft"
+        video = produce.render_reel(data, staged, design, **voice_args(settings.get("reel", {})))
+        (staged / "caption.txt").write_text(data["caption"], encoding="utf-8")
+        with conn:
+            rid = db.reserve_reel(conn, theme, [item["id"] for item in items], data, exam_updates=exam_updates)
+            kind = "_updates" if exam_updates else ""
+            dest = OUT / f"reel_{rid:04d}_{channel or 'main'}{kind}_{date.today().isoformat()}"
+            if dest.exists():  # Another database may have rendered the same ID into OUT.
+                dest = dest.with_name(f"{dest.name}_{Path(tmp).name}")
+            conn.execute("UPDATE reels SET video_path = ? WHERE id = ?", (str(dest / video.name), rid))
+            staged.rename(dest)
+    return rid, dest / video.name
+
+
+def cmd_make(conn, settings, channel: str | None = None, topic: str | None = None, offline: bool = False):
     reel_cfg = settings.get("reel", {})
     state = reel_cfg.get("state")
-    theme, jobs = rank.pick_reel_jobs(db.all_jobs(conn), reel_cfg.get("max_jobs", 5), state=state)
+    limit = reel_cfg.get("max_jobs", 5)
+    if topic is not None:
+        topic = topic.strip()
+        qualification, jobs = trends.topic_notices(topic, topic_inventory(conn, settings))
+        jobs = jobs[:limit]
+        if not jobs:
+            print(f"  No open, unused notices match topic '{topic}' for this channel.")
+            return None
+        theme = qualification or state or "Any"
+        state_hook = bool(state and not qualification)
+    else:
+        theme, jobs = rank.pick_reel_jobs(db.all_jobs(conn), limit, state=state)
+        state_hook = bool(state)
     if not jobs:
         print("  no unused jobs with a positive score; run collect/tag/rank first")
         return None
-    data = script.write_script(theme, jobs, reel_cfg.get("style", "hindi"), is_state=bool(state),
-                               voice_style=reel_cfg.get("voice_style"))
-    rid = db.insert_reel(conn, theme, [j["id"] for j in jobs], data)
-    out_dir = OUT / f"reel_{rid:04d}_{channel or 'main'}_{date.today().isoformat()}"
-    video = produce.render_reel(data, out_dir, settings.get("design"), **voice_args(reel_cfg))
-    (out_dir / "caption.txt").write_text(data["caption"], encoding="utf-8")
-    db.update_reel(conn, rid, video_path=str(video))
+    data = script.write_script(theme, jobs, reel_cfg.get("style", "hindi"), is_state=state_hook,
+                               voice_style=reel_cfg.get("voice_style"), allow_ai=not offline)
+    if topic is not None:
+        if not qualification:
+            label = "भर्ती नोटिस" if data["style"] == "hindi" else "bharti notices"
+            data["hook"] = f"{topic} • {len(jobs)} {label}"
+        theme = topic
+    if offline and reel_cfg.get("voice_provider") != "macos":
+        settings = merge(settings, {"reel": {"voice_provider": "none"}})
+    rid, video = save_draft(conn, theme, jobs, data, settings, channel)
     print(f"  reel {rid} ({theme}, {len(jobs)} jobs, script by {data['written_by']}): {video}")
     print(f"  check the video and caption.txt, then: python -m jobradar approve {rid}")
     return rid
@@ -129,13 +220,7 @@ def cmd_updates(settings, db_path: str, channel: str | None = None):
     for u in items:
         print(f"  - {u['published']}  {u['board']}  {u['exam']}  [{u['category']}]")
     data = updates.write_script(who, items, style, voice_style=settings.get("reel", {}).get("voice_style"))
-    rid = db.insert_reel(conn, "updates", [u["id"] for u in items], data)
-    updates.mark_used(conn, items)
-    out_dir = OUT / f"reel_{rid:04d}_{channel or 'main'}_updates_{date.today().isoformat()}"
-    design = {**settings.get("design", {}), "badge": cfg.get("badge", "EXAM UPDATE")}
-    video = produce.render_reel(data, out_dir, design, **voice_args(settings.get("reel", {})))
-    (out_dir / "caption.txt").write_text(data["caption"], encoding="utf-8")
-    db.update_reel(conn, rid, video_path=str(video))
+    rid, video = save_draft(conn, "updates", items, data, settings, channel, exam_updates=True)
     print(f"  reel {rid} (exam updates, {len(items)} items): {video}")
     print(f"  check the video and caption.txt, then: python -m jobradar approve {rid}")
     return rid
@@ -190,12 +275,18 @@ def cmd_publish(conn):
 def main(argv=None):
     load_env()
     p = argparse.ArgumentParser(prog="jobradar", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["run", "collect", "import", "tag", "rank", "make", "list",
+    p.add_argument("command", choices=["run", "collect", "import", "tag", "rank", "trends", "make", "list",
                                        "approve", "reject", "publish", "updates", "voices"])
     p.add_argument("arg", nargs="?", help="CSV path for import, reel id for approve/reject, voice names for voices")
     p.add_argument("--db", default=str(db.DEFAULT_DB))
     p.add_argument("--channel", help="channel config in config/channels/, e.g. rajasthan")
+    p.add_argument("--offline", action="store_true", help="use local sources only for rank, trends or make")
+    p.add_argument("--topic", help="make a reel for a topic shown by trends")
     a = p.parse_args(argv)
+    if a.offline and a.command not in ("rank", "trends", "make"):
+        p.error("--offline applies to rank, trends and make")
+    if a.topic is not None and a.command != "make":
+        p.error("--topic applies to make")
     conn = db.connect(a.db)
     settings = load_settings(a.channel)
 
@@ -213,9 +304,11 @@ def main(argv=None):
     elif a.command == "tag":
         cmd_tag(conn, settings)
     elif a.command == "rank":
-        cmd_rank(conn, settings)
+        cmd_rank(conn, settings, offline=a.offline)
+    elif a.command == "trends":
+        cmd_trends(conn, settings, offline=a.offline)
     elif a.command == "make":
-        cmd_make(conn, settings, a.channel)
+        cmd_make(conn, settings, a.channel, topic=a.topic, offline=a.offline)
     elif a.command == "list":
         cmd_list(conn)
     elif a.command in ("approve", "reject"):

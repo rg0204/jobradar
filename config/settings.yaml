@@ -20,7 +20,8 @@ design:
 
 trends:
   seeds: ["sarkari naukri", "10th pass job", "12th pass job", "contract job", "railway job"]
-  use_autocomplete: true         # Google/YouTube suggestions; turn off if blocked
+  use_autocomplete: true         # YouTube search suggestions for the seeds above
+  use_google_trends: true        # match India Trending Now RSS queries against notice titles
 
 collect:
   delay_seconds: 2               # wait between requests to each site

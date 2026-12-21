@@ -98,10 +98,17 @@ def find_states(text: str) -> list[str]:
 
 
 def find_salary(text: str) -> str | None:
-    money = r"(?:₹|rs\.?|inr)\s?([\d,]{4,})(?:\s?(?:-|–|to)\s?(?:₹|rs\.?|inr)?\s?([\d,]{4,}))?"
-    if m := re.search(money, text, re.I):
-        lo, hi = m.group(1).rstrip(","), (m.group(2) or "").rstrip(",")
-        return f"₹{lo} - ₹{hi}" if hi else f"₹{lo}"
+    label = (r"(?:\b(?:salary|basic pay|monthly pay|pay scale|pay level[\s-]*\d{1,2}|"
+             r"remuneration|honorarium|stipend|wages?)\b|वेतनमान|वेतन|मानदेय)")
+    currency = r"(?:₹|Rs\.?|INR)"
+    amount = r"(\d+(?:,\d+)*(?:\.\d+)?(?:\s*(?:lakhs?|lacs?|crores?|LPA|thousand|k)\b)?)"
+    pay = (rf"{label}\s*(?:is|of)?\s*[:,–-]?\s*{currency}\s*{amount}"
+           rf"(?:\s*(?:[-–]|to)\s*{currency}?\s*{amount})?"
+           r"(?:\s*((?:per\s+|/)(?:month|annum|year|day|hour)))?")
+    if m := re.search(pay, text, re.I):
+        lo, hi, period = m.groups()
+        result = f"₹{lo} - ₹{hi}" if hi else f"₹{lo}"
+        return f"{result} {period}" if period else result
     if m := re.search(r"pay level[\s-]*(\d{1,2})", text, re.I):
         return f"Pay Level {m.group(1)}"
     return None
@@ -131,9 +138,12 @@ def find_type(text: str, source_kind: str | None) -> str:
 def tag_job(job: dict) -> dict:
     text = f"{job['title']} {job.get('summary') or ''}"
     last = find_last_date(text)
+    states = find_states(text)
+    if job.get("source") in {"RSSB - Advertisements", "RPSC - Recruitment Advertisements"} and "Rajasthan" not in states:
+        states.append("Rajasthan")
     return {
         "qualifications": find_qualifications(text),
-        "states": find_states(text),
+        "states": states,
         "salary": find_salary(text),
         "last_date": last.isoformat() if last else None,
         "job_type": find_type(text, job.get("source_kind")),

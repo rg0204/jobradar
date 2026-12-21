@@ -80,7 +80,7 @@ def _load_sample(conn):
 def test_pick_and_template_script(tmp_path):
     conn = db.connect(tmp_path / "t.db")
     _load_sample(conn)
-    theme, jobs = rank.pick_reel_jobs(db.all_jobs(conn), 5)
+    theme, jobs = rank.pick_reel_jobs(db.all_jobs(conn), 5, today=date(2027, 1, 1))
     assert theme == "12th" and 1 <= len(jobs) <= 5
     data = script.write_script(theme, jobs)  # no API key in tests: template path
     assert data["written_by"] == "template"
@@ -93,7 +93,7 @@ def test_pick_and_template_script(tmp_path):
 def test_render_reel(tmp_path):
     conn = db.connect(tmp_path / "t.db")
     _load_sample(conn)
-    theme, jobs = rank.pick_reel_jobs(db.all_jobs(conn), 3)
+    theme, jobs = rank.pick_reel_jobs(db.all_jobs(conn), 3, today=date(2027, 1, 1))
     video = produce.render_reel(script.write_script(theme, jobs), tmp_path / "reel")
     probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height",
                             "-of", "csv=p=0", str(video)], capture_output=True, text=True).stdout

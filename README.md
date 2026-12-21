@@ -17,15 +17,17 @@ Hindi Instagram reels.
 | 6 Publish | Posts approved reels with the Instagram Graph API | `publish.py` | Instagram Business account + token |
 
 Every step works without paid keys: without Claude it uses a fixed Hindi template, and without
-TTS the reel has text and music but no voice.
+TTS the reel has text, plus background music if you configure a track.
 
 ## Setup
 
 ```bash
-cd jobradar
+cd jobradar                        # Python 3.10+
 pip install -r requirements.txt     # also install ffmpeg: apt install ffmpeg / brew install ffmpeg
 cp .env.example .env                # fill in only the keys you have
 ```
+
+On macOS, install FriBidi (`brew install fribidi`) for Hindi text shaping with Pillow.
 
 ## Daily use
 
@@ -44,6 +46,22 @@ To run it every morning, use cron (Linux/Mac) or Task Scheduler (Windows):
 ```
 30 7 * * * cd /path/to/jobradar && python -m jobradar run >> data/run.log 2>&1
 ```
+
+## Choose a topic for a reel
+
+Run these before making a draft when you want to see what the channel could cover:
+
+```bash
+python -m jobradar collect --channel rajasthan
+python -m jobradar tag --channel rajasthan
+python -m jobradar trends --channel rajasthan
+```
+
+Each idea lists its evidence and matching open notices. Google Trends shows search activity across India. YouTube autocomplete suggests search wording. The local watchlist and qualifications offer ideas even on quiet days. Use `trends --offline --channel rajasthan` to skip network lookups. A matching topic adds a small ranking boost. An unused notice with an application deadline is still required for a job reel.
+
+For example, if the report lists `railway`, run `python -m jobradar make --topic railway --channel rajasthan`. Use a quoted qualification topic such as `--topic "12th openings"` for a reel about eligibility.
+
+The opening frame highlights the nearest closing date in the shortlist. Each job card shows the role and available facts from the notice, with extra reading time for denser cards. Captions keep the source links and dates. A failed render leaves the notices available to retry.
 
 ## Channels (one config per Instagram account)
 
@@ -109,18 +127,23 @@ One wrong last date or a fake notice can lose the channel's trust. So:
 ## Tuning
 
 - **Audience:** `config/settings.yaml` -> `audience` (qualifications, states, job types).
-- **Sources:** `config/sources.yaml`. These were written without live access to the sites, so check
-  the first `collect` output and fix or disable any source that gives 0 jobs. JavaScript-heavy sites
+- **Sources:** `config/sources.yaml`. RSSB and RPSC recruitment sources are enabled. Check how many listings were read, passed the filters, and returned readable details. A source may have zero eligible openings even when collection succeeds. Unused detail pages are rechecked after seven days by default (override with `detail_refresh_days` per source), sooner if their listing changes. Missing downloads are retried. Run `tag` and `rank` to update unused jobs after collection. JavaScript-heavy sites
   (e.g. the NCS portal) need a browser-based scraper; add one only if a source is worth it.
   Don't scrape private job portals (Naukri, Indeed) — their terms forbid it.
-- **Trends:** add words to `config/trends.txt`. Google/YouTube autocomplete is also used
-  (unofficial endpoint; turn off with `use_autocomplete: false` if it gets blocked).
+- **Trends:** add words to `config/trends.txt`. Set `trends.use_autocomplete` and `trends.use_google_trends` in the channel or base settings to choose online inputs. The report warns when a source is unavailable.
 - **Look:** `config/settings.yaml` -> `design` (colours, channel handle), `reel.music` (royalty-free MP3).
 - **Other languages:** set `reel.language`. The included font covers Hindi, Marathi and English.
   For Tamil, Bengali and other scripts, add the matching Noto font in `produce.py`.
 
 Instagram captions don't make links clickable. Put a "link in bio" page or a Telegram/WhatsApp
 channel in your bio and point people there.
+
+## Repository skills
+
+- [JobRadar editor](.agents/skills/jobradar-editor/SKILL.md) guides topic selection, checks against board notices, source troubleshooting and Hindi/Hinglish draft review. The workflow draws on the distinction between finding trending searches and monitoring known keywords in [Google Trends Skills](https://github.com/WaytoAIC/google-trends-skills/tree/e56550b17a7f1b1ea8b76da479856d91cc5c6e72).
+- [FFmpeg usage](.agents/skills/ffmpeg-usage/SKILL.md) provides export, audio and frame-inspection recipes. The Markdown skill and MIT license are vendored from [muhammaddadu/ffmpeg-skill at f6482b6](https://github.com/muhammaddadu/ffmpeg-skill/tree/f6482b65e7cc4f25d4b368e24f419eec945744ca).
+
+These skills are available to agents working in this checkout. The Python pipeline runs independently of them.
 
 ## Tests
 
