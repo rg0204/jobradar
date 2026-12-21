@@ -9,11 +9,12 @@ reel:
   state: Rajasthan        # reel shows Rajasthan jobs first, then All-India jobs
   style: hinglish         # hindi | hinglish
   max_jobs: 4
-  voice_provider: sarvam  # Sarvam Bulbul: natural Hinglish; needs SARVAM_API_KEY
-  voice: ritu_hi_reels    # female, Hindi, reels style. Try others: python -m jobradar voices --channel rajasthan
-  voice_rate: 1.1         # sarvam pace 0.5-2.0
-  voice_style: hindi      # spoken text in Hindi script with English names (Sarvam's advice); slides stay Hinglish
-  # Free fallback on a Mac: voice_provider: macos, voice: Lekha, voice_rate: 170
+  voice_provider: maya    # Maya 2, local and free on an Apple-silicon Mac (see jobradar/tts.py)
+  voice: Charvi           # young, upbeat female. Others: Ahana, Jahnavi, Vaidehi, Malini
+  voice_style: hindi      # spoken text in Hindi script with English names; slides stay Hinglish
+  # Alternatives:
+  #   voice_provider: sarvam, voice: ritu_hi_reels, voice_rate: 1.1   (needs SARVAM_API_KEY)
+  #   voice_provider: macos,  voice: Lekha,        voice_rate: 170     (free, robotic)
 
 design:
   channel: "@your_rajasthan_handle"

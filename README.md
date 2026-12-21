@@ -107,7 +107,12 @@ One wrong last date or a fake notice can lose the channel's trust. So:
 - **Claude (step 4):** run `ant auth login`, or set `ANTHROPIC_API_KEY`. Uses `claude-opus-5-5` at low
   effort, with automatic fallback if a request is declined. Roughly a few cents a day at 1-3 reels.
 - **Voiceover (step 5):** three choices, set per channel with `reel.voice_provider`:
-  - `sarvam` (the Rajasthan channel): Sarvam AI Bulbul, natural Indian voices that handle Hindi–English
+  - `maya` (the Rajasthan channel): Maya 2 Native, a local Indian voice model. Free, no key, works
+    offline on an Apple-silicon Mac with mlx-audio installed (default `~/AI/voice-env`; change with
+    `MAYA_PYTHON`). The channel uses **Charvi**, a young, upbeat female voice; others are Ahana,
+    Jahnavi, Vaidehi and Malini. Compare them with
+    `python -m jobradar voices Charvi,Ahana,Jahnavi --channel rajasthan`.
+  - `sarvam`: Sarvam AI Bulbul, natural Indian voices that handle Hindi–English
     mixed speech. Create a key at Sarvam's dashboard and set `SARVAM_API_KEY` in `.env`. The channel
     uses `ritu_hi_reels` (female, Hindi, reels style). Compare others with
     `python -m jobradar voices ritu_hi_reels,simran_enhi_companion,ishita_hi_social --channel rajasthan`

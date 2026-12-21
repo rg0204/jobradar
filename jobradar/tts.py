@@ -1,10 +1,15 @@
-"""Voiceover. Three providers, chosen per channel with reel.voice_provider:
+"""Voiceover. Four providers, chosen per channel with reel.voice_provider:
 
   macos  - the Mac's built-in `say` voices. Free, no key, works offline.
            Lekha is a female Hindi voice: give her Hindi in Devanagari (reel.voice_style: hindi).
            More voices: System Settings > Accessibility > Spoken Content > System voice > Manage Voices.
   google - Google Cloud Text-to-Speech (natural Hindi voices, free monthly tier).
            Needs GOOGLE_TTS_API_KEY.
+  maya   - Maya 2 Native (Maya Research), a local Indian voice model run through mlx-audio on an
+           Apple-silicon Mac. Free, no key, offline once downloaded. Female voices: Charvi (young,
+           upbeat), Ahana, Jahnavi, Vaidehi, Malini. Needs a Python environment with mlx-audio:
+           MAYA_PYTHON (default ~/AI/voice-env/bin/python). Language: MAYA_LANG (default hi).
+           Maya 2 speaks at a fixed speed, so voice_rate is ignored; use punctuation for pauses.
   sarvam - Sarvam AI Bulbul (Indian voices, very good with Hindi-English mixed speech).
            Needs SARVAM_API_KEY. Sarvam advises writing Hindi words in Hindi script, so use
            voice_style: hindi (English words like exam names can stay in English letters).
@@ -50,6 +55,23 @@ def synthesize_google(text: str, out_path: Path, voice: str = "hi-IN-Neural2-A",
     return out
 
 
+MAYA_WORKER = Path(__file__).with_name("maya_worker.py")
+
+
+def synthesize_maya(text: str, out_path: Path, voice: str = "Charvi", rate=None) -> Path | None:
+    python = Path(os.path.expanduser(os.environ.get("MAYA_PYTHON", "~/AI/voice-env/bin/python")))
+    if not python.exists():
+        print(f"  voiceover skipped: no Python with mlx-audio at {python} (set MAYA_PYTHON)")
+        return None
+    out = out_path.with_suffix(".wav")
+    text_file = out_path.with_suffix(".txt")
+    text_file.write_text(text, encoding="utf-8")
+    lang = os.environ.get("MAYA_LANG", "hi")
+    subprocess.run([str(python), str(MAYA_WORKER), str(text_file), str(out), voice, lang],
+                   check=True, capture_output=True, text=True, timeout=600)
+    return out
+
+
 SARVAM_URL = "https://api.sarvam.ai/text-to-speech"
 SARVAM_MODEL = "bulbul:v4-flash"  # latest Bulbul; voices are named <name>_<language>_<style>
 
@@ -77,7 +99,8 @@ def synthesize_sarvam(text: str, out_path: Path, voice: str = "ritu_hi_reels", r
     return out
 
 
-PROVIDERS = {"macos": synthesize_macos, "google": synthesize_google, "sarvam": synthesize_sarvam}
+PROVIDERS = {"macos": synthesize_macos, "google": synthesize_google, "sarvam": synthesize_sarvam,
+             "maya": synthesize_maya}
 
 
 def synthesize(text: str, out_path: Path, voice: str = "hi-IN-Neural2-A", rate=None,

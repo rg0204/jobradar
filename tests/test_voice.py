@@ -75,3 +75,23 @@ def test_env_file_ignores_comments(monkeypatch, tmp_path):
     import os
     assert "SARVAM_API_KEY" not in os.environ and "EMPTY" not in os.environ
     assert os.environ["IG_USER_ID"] == "123"
+
+
+def test_maya_runs_worker_in_voice_env(monkeypatch, tmp_path):
+    py = tmp_path / "python"
+    py.write_text("")
+    calls = []
+    monkeypatch.setenv("MAYA_PYTHON", str(py))
+    monkeypatch.delenv("MAYA_LANG", raising=False)
+    monkeypatch.setattr(tts.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    out = tts.synthesize("राजस्थान वालों", tmp_path / "voice.mp3", voice="Charvi", provider="maya")
+    assert out == tmp_path / "voice.wav"
+    assert (tmp_path / "voice.txt").read_text(encoding="utf-8") == "राजस्थान वालों"
+    cmd = calls[0]
+    assert cmd[0] == str(py) and cmd[1].endswith("maya_worker.py")
+    assert cmd[2:] == [str(tmp_path / "voice.txt"), str(tmp_path / "voice.wav"), "Charvi", "hi"]
+
+
+def test_maya_skipped_without_voice_env(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAYA_PYTHON", str(tmp_path / "missing" / "python"))
+    assert tts.synthesize("x", tmp_path / "v.mp3", voice="Charvi", provider="maya") is None
