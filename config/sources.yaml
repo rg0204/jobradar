@@ -22,7 +22,7 @@ sources:
     title: "{exam_name} - {title}"
     link: "https://rssb.rajasthan.gov.in/storage/advertisement_item/{file_name}"
     date_field: created_at
-    exclude_keywords: [amended, corrigendum, short advertisement]   # keep the detailed advertisement only
+    exclude_keywords: [corrigendum, short advertisement]   # keep detailed ones; an amended one is the current version
     max_age_days: 120
     legacy_tls: true                # RSSB's server needs it
     fetch_detail: true

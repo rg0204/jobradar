@@ -46,7 +46,9 @@ MONTHS = {m: i for i, m in enumerate(
 DATE_NUMERIC = r"(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})"
 DATE_TEXT_DMY = r"(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})"
 DATE_TEXT_MDY = r"([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})"
-LAST_DATE_CUE = r"last date|closing date|apply (?:by|before|till)|deadline|अंतिम तिथि|आखिरी तारीख"
+# The last four are "अंतिम तिथि / अन्तिम दिनांक" in Kruti Dev, the old Hindi font many Rajasthan PDFs use.
+LAST_DATE_CUE = (r"last date|closing date|apply (?:by|before|till)|deadline|अंतिम तिथि|अन्तिम तिथि|आखिरी तारीख"
+                 r"|vafre frfFk|vfUre frfFk|vafre fnukad|vfUre fnukad")
 
 
 def _make_date(d, m, y) -> date | None:

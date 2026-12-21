@@ -27,8 +27,10 @@ def test_rpsc_items_keep_new_advertisements_only():
 def test_rssb_json_feed():
     src = source("RSSB - Advertisements")
     jobs = [j for j in collect.parse_json((FIX / "rssb_adv.json").read_text(), src) if collect.keep(j, src, TODAY)]
-    assert [j["title"] for j in jobs] == ["Junior Engineer (JEN) 2026 - Detailed Advertisement"]
-    assert jobs[0]["url"] == "https://rssb.rajasthan.gov.in/storage/advertisement_item/2.pdf"
+    # amended (current) and original detailed ads kept; Forester too old (> 120 days)
+    assert [j["title"] for j in jobs] == ["Junior Engineer (JEN) 2026 - Amended Detailed Advertisement",
+                                          "Junior Engineer (JEN) 2026 - Detailed Advertisement"]
+    assert jobs[1]["url"] == "https://rssb.rajasthan.gov.in/storage/advertisement_item/2.pdf"
     assert jobs[0]["published"] == "2026-11-17"
 
 
@@ -46,3 +48,11 @@ def test_jobs_without_last_date_never_reach_a_reel(tmp_path):
                       last_date=last, job_type="govt", score=10)
     _, jobs = rank.pick_reel_jobs(db.all_jobs(conn), 5, state="Rajasthan")
     assert [j["title"] for j in jobs] == ["Dated job"]
+
+
+def test_kruti_dev_last_date_cue():
+    from jobradar import tag
+    # "आवेदन की अंतिम तिथि 17-12-2026" in Kruti Dev
+    assert tag.find_last_date("vkosnu dh vafre frfFk 17-12-2026") == date(2026, 12, 17)
+    # a generic mention without a date gives nothing
+    assert tag.find_last_date("vkosnu djus dh vafre frfFk rd dk izLrqr djuk gksxkA") is None
