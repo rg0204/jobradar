@@ -12,6 +12,7 @@
   python -m jobradar reject ID
   python -m jobradar publish        step 6: post every approved reel to Instagram
   python -m jobradar updates        exam-updates reel (results, exam dates, answer keys...) from official news
+  python -m jobradar voices [a,b]   short samples of the channel's voice, or of voices a, b... to compare
 """
 import argparse
 import os
@@ -139,6 +140,33 @@ def cmd_updates(settings, db_path: str, channel: str | None = None):
     return rid
 
 
+SAMPLE_TEXT = {
+    "hindi": "{who} वालों, आज के ज़रूरी अपडेट! Conductor 2024 का cut-off जारी हुआ है, और Lab Attendant की exam "
+             "district list आ गई है। Official link caption में है। रोज़ updates के लिए follow करो!",
+    "hinglish": "{who} walon, aaj ke zaroori updates! Conductor 2024 ka cut-off jaari hua hai, aur Lab Attendant ki "
+                "exam district list aa gayi hai. Official link caption mein hai. Roz updates ke liye follow karo!",
+}
+
+
+def cmd_voices(settings, names: str | None):
+    from . import tts
+    from .updates import STATE_HI
+    reel = settings.get("reel", {})
+    style = reel.get("voice_style") or reel.get("style", "hindi")
+    who = reel.get("state") or "Sarkari"
+    text = SAMPLE_TEXT[style].format(who=STATE_HI.get(who, who) if style == "hindi" else who)
+    out = OUT / "voice_samples"
+    out.mkdir(parents=True, exist_ok=True)
+    for voice in (names.split(",") if names else [reel.get("voice", "hi-IN-Neural2-A")]):
+        voice = voice.strip()
+        try:
+            path = tts.synthesize(text, out / voice, voice=voice, rate=reel.get("voice_rate"),
+                                  provider=reel.get("voice_provider", "google"))
+            print(f"  {voice}: {path or 'skipped'}")
+        except Exception as e:
+            print(f"  {voice}: failed: {e}")
+
+
 def cmd_list(conn):
     for r in db.reels(conn):
         print(f"  #{r['id']:<4} {r['status']:<10} {r['theme']:<9} {len(r['job_ids'])} jobs  {r['video_path'] or ''}")
@@ -162,8 +190,8 @@ def main(argv=None):
     load_env()
     p = argparse.ArgumentParser(prog="jobradar", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["run", "collect", "import", "tag", "rank", "make", "list",
-                                       "approve", "reject", "publish", "updates"])
-    p.add_argument("arg", nargs="?", help="CSV path for import, reel id for approve/reject")
+                                       "approve", "reject", "publish", "updates", "voices"])
+    p.add_argument("arg", nargs="?", help="CSV path for import, reel id for approve/reject, voice names for voices")
     p.add_argument("--db", default=str(db.DEFAULT_DB))
     p.add_argument("--channel", help="channel config in config/channels/, e.g. rajasthan")
     a = p.parse_args(argv)
@@ -198,6 +226,8 @@ def main(argv=None):
         cmd_publish(conn)
     elif a.command == "updates":
         cmd_updates(settings, a.db, a.channel)
+    elif a.command == "voices":
+        cmd_voices(settings, a.arg)
 
 
 if __name__ == "__main__":

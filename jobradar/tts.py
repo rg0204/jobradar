@@ -1,10 +1,13 @@
-"""Voiceover. Two providers, chosen per channel with reel.voice_provider:
+"""Voiceover. Three providers, chosen per channel with reel.voice_provider:
 
   macos  - the Mac's built-in `say` voices. Free, no key, works offline.
            Lekha is a female Hindi voice: give her Hindi in Devanagari (reel.voice_style: hindi).
            More voices: System Settings > Accessibility > Spoken Content > System voice > Manage Voices.
   google - Google Cloud Text-to-Speech (natural Hindi voices, free monthly tier).
            Needs GOOGLE_TTS_API_KEY.
+  sarvam - Sarvam AI Bulbul (Indian voices, very good with Hindi-English mixed speech).
+           Needs SARVAM_API_KEY. Sarvam advises writing Hindi words in Hindi script, so use
+           voice_style: hindi (English words like exam names can stay in English letters).
 
 If the provider is unavailable, the reel is made without a voice (text + music only).
 """
@@ -47,7 +50,34 @@ def synthesize_google(text: str, out_path: Path, voice: str = "hi-IN-Neural2-A",
     return out
 
 
-PROVIDERS = {"macos": synthesize_macos, "google": synthesize_google}
+SARVAM_URL = "https://api.sarvam.ai/text-to-speech"
+SARVAM_MODEL = "bulbul:v4-flash"  # latest Bulbul; voices are named <name>_<language>_<style>
+
+
+def synthesize_sarvam(text: str, out_path: Path, voice: str = "ritu_hi_reels", rate: float | None = None) -> Path | None:
+    key = os.environ.get("SARVAM_API_KEY")
+    if not key:
+        print("  voiceover skipped: set SARVAM_API_KEY (voice_provider: sarvam)")
+        return None
+    body = {
+        "text": text[:2500],              # API limit per request
+        "language_code": "hi-IN",
+        "speaker": voice,
+        "model": SARVAM_MODEL,
+        "pace": rate or 1.0,              # 0.5 to 2.0
+        "enable_preprocessing": True,     # reads numbers and dates naturally
+        "speech_sample_rate": 24000,
+        "output_audio_codec": "mp3",
+    }
+    resp = requests.post(SARVAM_URL, headers={"api-subscription-key": key}, json=body, timeout=90)
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Sarvam {resp.status_code}: {resp.text[:300]}")
+    out = out_path.with_suffix(".mp3")
+    out.write_bytes(b"".join(base64.b64decode(a) for a in resp.json()["audios"]))
+    return out
+
+
+PROVIDERS = {"macos": synthesize_macos, "google": synthesize_google, "sarvam": synthesize_sarvam}
 
 
 def synthesize(text: str, out_path: Path, voice: str = "hi-IN-Neural2-A", rate=None,

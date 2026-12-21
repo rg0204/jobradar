@@ -33,3 +33,33 @@ def test_updates_spoken_in_hindi_while_slides_stay_hinglish(tmp_path, monkeypatc
     assert data["hook"].startswith("Rajasthan exam updates")  # screen text unchanged
     for u in items:
         assert u["exam"] in data["voiceover"]
+
+
+def test_sarvam_request(monkeypatch, tmp_path):
+    import base64
+    sent = {}
+
+    class Resp:
+        status_code = 200
+
+        def json(self):
+            return {"request_id": "r", "audios": [base64.b64encode(b"ID3fake").decode()]}
+
+    def post(url, headers, json, timeout):
+        sent.update(url=url, headers=headers, json=json)
+        return Resp()
+
+    monkeypatch.setenv("SARVAM_API_KEY", "k")
+    monkeypatch.setattr(tts.requests, "post", post)
+    out = tts.synthesize("राजस्थान वालों", tmp_path / "voice.mp3", voice="ritu_hi_reels", rate=1.1, provider="sarvam")
+    assert out.read_bytes() == b"ID3fake"
+    assert sent["url"] == "https://api.sarvam.ai/text-to-speech"
+    assert sent["headers"] == {"api-subscription-key": "k"}
+    body = sent["json"]
+    assert body["model"] == "bulbul:v4-flash" and body["speaker"] == "ritu_hi_reels"
+    assert body["language_code"] == "hi-IN" and body["pace"] == 1.1 and body["output_audio_codec"] == "mp3"
+
+
+def test_sarvam_skipped_without_key(monkeypatch, tmp_path):
+    monkeypatch.delenv("SARVAM_API_KEY", raising=False)
+    assert tts.synthesize("x", tmp_path / "v.mp3", provider="sarvam") is None
