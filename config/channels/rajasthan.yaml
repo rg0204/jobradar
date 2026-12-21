@@ -17,7 +17,7 @@ reel:
   #   voice_provider: macos,  voice: Lekha,        voice_rate: 170     (free, robotic)
 
 design:
-  channel: "@your_rajasthan_handle"
+  channel: "@bhartiradar"
   badge: "RAJASTHAN JOB ALERT"
   bg_top: "#4A0E1A"       # maroon, sand and saffron: a Rajasthani palette
   bg_bottom: "#7A1F2B"
