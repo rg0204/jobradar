@@ -34,8 +34,9 @@ def load_env(path: Path = ROOT / ".env") -> None:
         line = line.strip()
         if line and not line.startswith("#") and "=" in line:
             key, value = line.split("=", 1)
-            if value.strip():
-                os.environ.setdefault(key.strip(), value.strip())
+            value = value.split(" #", 1)[0].split("\t#", 1)[0].strip()  # drop comments after the value
+            if value:
+                os.environ.setdefault(key.strip(), value)
 
 
 def load_yaml(name: str) -> dict:

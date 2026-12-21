@@ -63,3 +63,15 @@ def test_sarvam_request(monkeypatch, tmp_path):
 def test_sarvam_skipped_without_key(monkeypatch, tmp_path):
     monkeypatch.delenv("SARVAM_API_KEY", raising=False)
     assert tts.synthesize("x", tmp_path / "v.mp3", provider="sarvam") is None
+
+
+def test_env_file_ignores_comments(monkeypatch, tmp_path):
+    from jobradar import __main__ as cli
+    env = tmp_path / ".env"
+    env.write_text("# note\nSARVAM_API_KEY=          # voice_provider: sarvam\nIG_USER_ID=123  # my id\nEMPTY=\n")
+    for k in ("SARVAM_API_KEY", "IG_USER_ID", "EMPTY"):
+        monkeypatch.delenv(k, raising=False)
+    cli.load_env(env)
+    import os
+    assert "SARVAM_API_KEY" not in os.environ and "EMPTY" not in os.environ
+    assert os.environ["IG_USER_ID"] == "123"
