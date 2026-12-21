@@ -269,7 +269,9 @@ def write_script(who: str, items: list[dict], style: str = "hinglish", voice_sty
                  f"{t['board']}: {u['board']}"]
         slides.append({"headline": u["exam"], "lines": lines, "pill": detail(u["title"], u["category"], style)[0],
                        "last_date": None, "category": u["category"], "source_url": u["url"]})
-    caption = [t["caption"].format(who=who), ""]
+    top = items[0]
+    caption = [f"{top['exam']}: {detail(top['title'], top['category'], style)[0]}! "
+               + t["caption"].format(who=who), ""]
     for i, u in enumerate(items, 1):
         caption.append(f"{i}. {u['exam']}: {u['what'] or label(u['category'], style)}\n   "
                        f"{date.fromisoformat(u['published']).strftime('%d/%m/%Y')} | Official: {u['url']}")

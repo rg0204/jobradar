@@ -109,6 +109,19 @@ def wrap(draw: ImageDraw.ImageDraw, text: str, fnt, max_width: int) -> list[str]
     return lines
 
 
+def fit_line(draw: ImageDraw.ImageDraw, text: str, fnt, max_width: int) -> str:
+    """`text` on one line; if it is too long, cut at a word and end with '…', still within max_width."""
+    if draw.textlength(text, font=fnt) <= max_width:
+        return text
+    words = text.split()
+    while words:
+        line = " ".join(words).rstrip(" ,.:;-(") + "…"
+        if draw.textlength(line, font=fnt) <= max_width:
+            return line
+        words.pop()
+    return "…"
+
+
 def days_left_text(last_date: str | None, style: str, today: date | None = None) -> tuple[str, bool] | None:
     """('Sirf 9 din baaki', urgent?) from the real last date; None if unknown or passed."""
     if not last_date:
@@ -263,10 +276,7 @@ def job_slide(slide: dict, index: int, design: dict, steps: int, style: str,
         y += 10
         if notice is not None and rows:
             what = rows[0][1] or rows[0][0]
-            lines = wrap(c.draw, what, font(40), W - 2 * MARGIN - 40)
-            line = lines[:1]
-            if len(lines) > 1:  # one line only; show that it was cut
-                line = [line[0].rstrip(" ,.:;-") + "…"]
+            line = [fit_line(c.draw, what, font(40), W - 2 * MARGIN - 40)]
             y = c.text_block(line, font(40), y, rgba(design["muted"])) + 6
             if notice_pos is not None:
                 notice_pos["xy"] = ((W - notice.width) // 2, y)

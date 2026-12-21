@@ -58,3 +58,13 @@ def test_animated_reel_with_notice(tmp_path, monkeypatch):
     duration = float(probe.strip().splitlines()[-1])
     expected = sum(produce.slide_durations(2, None, data)) + produce.XFADE
     assert abs(duration - expected) < 0.5
+
+
+def test_fit_line_always_fits_one_line():
+    from PIL import ImageDraw as D
+    draw = D.Draw(Image.new("RGB", (10, 10)))
+    f = produce.font(40)
+    text = "Result Preamble and Cutoff Marks (Qualified for Mains) for Raj. State And Sub. Services Exam"
+    line = produce.fit_line(draw, text, f, 860)
+    assert line.endswith("…") and draw.textlength(line, font=f) <= 860
+    assert produce.fit_line(draw, "Short", f, 860) == "Short"

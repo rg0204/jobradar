@@ -16,8 +16,9 @@ from . import collect
 LEGACY_TLS_HOSTS = {"rssb.rajasthan.gov.in"}
 
 
-def render_pdf_top(data: bytes, width: int = 1000, keep: float = 0.42) -> Image.Image:
-    """First page rendered to `width` pixels, cropped to its top `keep` share."""
+def render_pdf_top(data: bytes, width: int = 1000, keep: float = 0.30) -> Image.Image:
+    """First page rendered to `width` pixels, cropped to its top `keep` share: on most notices that is
+    the letterhead plus the subject line, wide enough to stay readable on a phone."""
     import pypdfium2 as pdfium
 
     pdf = pdfium.PdfDocument(io.BytesIO(data))
