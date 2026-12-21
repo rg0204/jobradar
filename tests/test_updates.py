@@ -59,7 +59,9 @@ def test_updates_reel_script_and_slides(tmp_path, monkeypatch):
     load(conn, monkeypatch)
     items = updates.pick(conn, 4, 7, today=TODAY)
     data = updates.write_script("Rajasthan", items, "hinglish")
-    assert data["hook"] == "Rajasthan exam updates: 4 zaroori khabrein!"
+    assert data["hook"] == "RAS Exam - 2026: Cut-off jaari!"  # the top update, in exact words
+    assert data["hook_sub"] == "+ 3 aur Rajasthan exam updates"
+    assert data["slides"][0]["pill"] == "Cut-off jaari" and data["slides"][0]["source_url"].endswith(".pdf")
     for u in items:
         assert u["url"] in data["caption"]
     imgs = produce.render_slides(data, {"arch": True, "badge": "RAJASTHAN EXAM UPDATE"})
@@ -81,3 +83,21 @@ def test_updates_keep_publication_window_and_notice_meaning(tmp_path, monkeypatc
     assert "Revised admit card instructions" in data["caption"]
     assert "admit card jaari hua" not in data["voiceover"]
     assert "rpsc" not in data["hashtags"]
+
+
+def test_exact_wording_for_each_notice():
+    d = updates.detail
+    assert d("Cut-off Marks for Additional Candidates Considered for Document Verification", "result", "hinglish") \
+        == ("Cut-off jaari", "cut-off jaari hua")
+    assert d("Last chance of Document Verification for Absent Candidates", "dv", "hindi")[1] \
+        == "डॉक्यूमेंट वेरिफिकेशन का आखिरी मौका"
+    assert d("Office Order Regarding the Schedule for Document Verification", "dv", "hinglish")[0] == "DV schedule"
+    assert d("District List for Exam", "exam_date", "hinglish")[0] == "Exam district list"
+    assert d("Something new", "other", "hinglish") == ("Notice", "nayi soochna aayi hai")
+
+
+def test_pick_prefers_variety_of_types(tmp_path, monkeypatch):
+    conn = updates.connect(tmp_path / "t.db")
+    load(conn, monkeypatch)
+    picked = updates.pick(conn, 3, 7, today=TODAY)
+    assert len({u["category"] for u in picked}) == 3  # no repeated type while others are available

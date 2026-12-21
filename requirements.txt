@@ -6,3 +6,4 @@ anthropic>=2.23
 pytest>=8.0
 pypdf>=4.0
 truststore>=0.10
+pypdfium2>=4.0

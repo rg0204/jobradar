@@ -50,15 +50,55 @@ SHORT_NAMES = [
 TEXT = {
     "hinglish": {"what": "Kya aaya", "date": "Jaari hua", "board": "Board",
                  "hook": "{who} exam updates: {n} zaroori khabrein!",
+                 "more": "+ {n} aur {who} exam updates",
                  "caption": "{who} exam updates: is hafte ki zaroori khabrein. Official PDF zaroor padho.",
                  "warning": "Hamesha official website se check karo. Kisi ko paise mat do."},
     "hindi": {"what": "क्या आया", "date": "जारी", "board": "बोर्ड",
               "hook": "{who} परीक्षा अपडेट: {n} ज़रूरी खबरें!",
+              "more": "+ {who} के {n} और परीक्षा अपडेट",
               "caption": "{who} परीक्षा अपडेट: इस हफ्ते की ज़रूरी खबरें। ऑफिशियल PDF ज़रूर पढ़ें।",
               "warning": "हमेशा ऑफिशियल वेबसाइट से जानकारी चेक करें। किसी को पैसे न दें।"},
 }
 
-# What the voice says for each type. Kept general on purpose: the official PDF has the details.
+# Exact words for what a notice announces, checked against its title in this order.
+# (pattern, on-screen Hinglish, on-screen Hindi, spoken Hindi, spoken Hinglish)
+DETAILS = [
+    (r"cut ?-?off", "Cut-off jaari", "कट-ऑफ जारी", "कट-ऑफ जारी हुआ", "cut-off jaari hua"),
+    (r"final recommendation|final (result|select)", "Final selection list", "अंतिम चयन सूची",
+     "फाइनल चयन सूची जारी हुई", "final selection list jaari hui"),
+    (r"pickup list", "Pickup list jaari", "पिकअप लिस्ट जारी", "पिकअप लिस्ट जारी हुई", "pickup list jaari hui"),
+    (r"result", "Result jaari", "रिजल्ट जारी", "रिजल्ट जारी हुआ", "result jaari hua"),
+    (r"admit card", "Admit card notice", "एडमिट कार्ड सूचना", "एडमिट कार्ड की सूचना आई", "admit card ka notice aaya"),
+    (r"district list", "Exam district list", "परीक्षा ज़िला सूची", "एग्ज़ाम डिस्ट्रिक्ट लिस्ट आई", "exam district list aayi"),
+    (r"typing test", "Typing test schedule", "टाइपिंग टेस्ट शेड्यूल", "टाइपिंग टेस्ट का शेड्यूल आया",
+     "typing test ka schedule aaya"),
+    (r"exam schedule|schedule \(date|exam date|time table|exam calendar", "Exam schedule", "परीक्षा कार्यक्रम",
+     "एग्ज़ाम शेड्यूल आया", "exam schedule aaya"),
+    (r"answer key", "Answer key jaari", "आंसर की जारी", "आंसर की जारी हुई", "answer key jaari hui"),
+    (r"objection", "Objection notice", "आपत्ति सूचना", "आपत्ति की सूचना आई", "objection ka notice aaya"),
+    (r"question ?paper", "Question paper", "प्रश्न पत्र", "प्रश्न पत्र जारी हुआ", "question paper jaari hua"),
+    (r"interview", "Interview notice", "इंटरव्यू सूचना", "इंटरव्यू की सूचना आई", "interview ka notice aaya"),
+    (r"last chance.*(document|verification)|(document|verification).*last chance", "DV last chance",
+     "डीवी का आखिरी मौका", "डॉक्यूमेंट वेरिफिकेशन का आखिरी मौका", "document verification ka last chance"),
+    (r"document verification.*schedule|schedule.*document verification", "DV schedule", "डीवी शेड्यूल",
+     "डॉक्यूमेंट वेरिफिकेशन का शेड्यूल आया", "document verification ka schedule aaya"),
+    (r"document verification|medical verification", "Document verification", "दस्तावेज़ सत्यापन",
+     "डॉक्यूमेंट वेरिफिकेशन की सूचना आई", "document verification ka notice aaya"),
+    (r"withdraw", "Form withdrawal notice", "फॉर्म वापसी सूचना", "फॉर्म वापस लेने की सूचना आई",
+     "form withdrawal ka notice aaya"),
+]
+
+
+def detail(title: str, category: str, style: str) -> tuple[str, str]:
+    """(on-screen label, spoken line) for what this notice announces, in the given styles."""
+    for pattern, scr_en, scr_hi, say_hi, say_en in DETAILS:
+        if re.search(pattern, title, re.I):
+            return (scr_en if style == "hinglish" else scr_hi), (say_hi if style == "hindi" else say_en)
+    sp = SPOKEN["hindi" if style == "hindi" else "hinglish"]
+    return label(category, style), sp.get(category, sp["other"])
+
+
+# What the voice says when no exact wording matches. Kept general: the official PDF has the details.
 SPOKEN = {
     "hindi": {"result": "चयन प्रक्रिया पर बोर्ड की सूचना आई है", "admit": "एडमिट कार्ड के बारे में बोर्ड की सूचना आई है",
               "exam_date": "एग्ज़ाम की तारीख या सेंटर की जानकारी आई है",
@@ -66,16 +106,14 @@ SPOKEN = {
               "dv": "डॉक्यूमेंट वेरिफिकेशन की जानकारी आई है", "form": "फॉर्म या भर्ती का अपडेट आया है",
               "other": "नई सूचना आई है",
               "intro": "{who} वालों, इस हफ्ते के {n} ज़रूरी एग्ज़ाम अपडेट।",
-              "outro": "पूरी जानकारी स्क्रीन पर देखो, ऑफिशियल PDF का लिंक कैप्शन में है। "
-                       "रोज़ अपडेट के लिए फॉलो करो, और दोस्तों को शेयर करो।"},
+              "outro": "ऑफिशियल PDF का लिंक कैप्शन में है। रोज़ अपडेट के लिए फॉलो करो!"},
     "hinglish": {"result": "selection process par board ka notice aaya hai", "admit": "admit card ke baare mein board ka notice aaya hai",
                  "exam_date": "exam date ya center ki jaankari aayi hai",
                  "answer_key": "answer key ya objection ki jaankari aayi hai", "interview": "interview ki jaankari aayi hai",
                  "dv": "document verification ki jaankari aayi hai", "form": "form ya bharti ka update aaya hai",
                  "other": "nayi soochna aayi hai",
                  "intro": "{who} walon, is hafte ke {n} zaroori exam updates.",
-                 "outro": "Poori details screen pe dekho, official PDF ka link caption mein hai. "
-                          "Daily updates ke liye follow karo aur doston ko share karo."},
+                 "outro": "Official PDF ka link caption mein hai. Daily updates ke liye follow karo!"},
 }
 
 # State names in Devanagari, so a Hindi voice pronounces them well.
@@ -90,7 +128,7 @@ def voiceover(who: str, items: list[dict], voice_style: str) -> str:
     name = STATE_HI.get(who, who) if voice_style == "hindi" else who
     stop = "।" if voice_style == "hindi" else "."
     lines = [sp["intro"].format(who=name, n=len(items))]
-    lines += [f"{u['exam']}: {sp.get(u['category'], sp['other'])}{stop}" for u in items]
+    lines += [f"{u['exam']}: {detail(u['title'], u['category'], voice_style)[1]}{stop}" for u in items]
     lines.append(sp["outro"])
     return " ".join(lines)
 
@@ -191,22 +229,34 @@ def pick(conn, max_items: int = 4, days: int = 7, boost: list[str] | None = None
         (since, today.isoformat()))]
     boost = [b.lower() for b in boost or []]
 
+    def boosted(u):
+        text = f"{u['title']} {u['exam']}".lower()
+        return any(re.search(r"\b" + re.escape(b) + r"\b", text) for b in boost)
+
     def score(u):
         s = categorize(u["title"])[1]
-        s += 3 if any(b in u["title"].lower() for b in boost) else 0
+        s += 3 if boosted(u) else 0
         s += max(0, 2 - (today - date.fromisoformat(u["published"])).days * 0.3)  # newer first
         return s
 
-    seen, picked = set(), []
+    ranked, seen = [], set()
     for u in sorted(rows, key=score, reverse=True):
         key = (u["exam"].lower(), u["category"])
-        if key in seen:
-            continue
-        seen.add(key)
-        picked.append(u)
-        if len(picked) == max_items:
+        if key not in seen:  # one per exam and type
+            seen.add(key)
+            ranked.append(u)
+    # Variety first: at most one item of each type, then fill any free places in rank order.
+    picked, types = [], set()
+    for u in ranked:
+        if u["category"] not in types and len(picked) < max_items:
+            picked.append(u)
+            types.add(u["category"])
+    for u in ranked:
+        if len(picked) >= max_items:
             break
-    return picked
+        if u not in picked:
+            picked.append(u)
+    return sorted(picked, key=score, reverse=True)
 
 
 def write_script(who: str, items: list[dict], style: str = "hinglish", voice_style: str | None = None) -> dict:
@@ -217,7 +267,8 @@ def write_script(who: str, items: list[dict], style: str = "hinglish", voice_sty
         lines = [f"{t['what']}: {u['what'] or u['title']}",
                  f"{t['date']}: {date.fromisoformat(u['published']).strftime('%d/%m/%Y')}",
                  f"{t['board']}: {u['board']}"]
-        slides.append({"headline": u["exam"], "lines": lines, "pill": label(u["category"], style), "last_date": None})
+        slides.append({"headline": u["exam"], "lines": lines, "pill": detail(u["title"], u["category"], style)[0],
+                       "last_date": None, "category": u["category"], "source_url": u["url"]})
     caption = [t["caption"].format(who=who), ""]
     for i, u in enumerate(items, 1):
         caption.append(f"{i}. {u['exam']}: {u['what'] or label(u['category'], style)}\n   "
@@ -232,7 +283,8 @@ def write_script(who: str, items: list[dict], style: str = "hinglish", voice_sty
         if len(body) + len(extra) + 2 <= 2200:
             body += "\n\n" + extra
     return {
-        "hook": t["hook"].format(who=who, n=len(items)),
+        "hook": f"{items[0]['exam']}: {detail(items[0]['title'], items[0]['category'], style)[0]}!",
+        "hook_sub": t["more"].format(who=who, n=len(items) - 1) if len(items) > 1 else None,
         "slides": slides,
         "voiceover": voiceover(who, items, voice_style or style),
         "caption": body,

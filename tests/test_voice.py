@@ -30,7 +30,7 @@ def test_updates_spoken_in_hindi_while_slides_stay_hinglish(tmp_path, monkeypatc
     data = updates.write_script("Rajasthan", items, "hinglish", voice_style="hindi")
     assert data["voiceover"].startswith("राजस्थान वालों, इस हफ्ते के 4 ज़रूरी एग्ज़ाम अपडेट।")
     assert "फॉलो करो" in data["voiceover"]
-    assert data["hook"].startswith("Rajasthan exam updates")  # screen text unchanged
+    assert data["hook"].isascii()  # screen text stays in Roman script
     for u in items:
         assert u["exam"] in data["voiceover"]
 

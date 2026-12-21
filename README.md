@@ -81,6 +81,17 @@ To add a channel (another state, or a different language), copy `rajasthan.yaml`
 Each reel shows a "X din baaki" badge worked out from the real last date. It turns red at
 5 days or less. The count is from the day the reel is made, so post it the same day.
 
+## How reels look
+
+- Each update or job slide gets its own background colour (for example green for a cut-off,
+  blue for an exam schedule, indigo for document verification). Turn off with `design.themes: false`.
+- Slides zoom in slowly and slide into each other. Still slides: `design.animate: false`.
+- When a notice links an official PDF, the top of its first page appears on the slide as a paper
+  card that rises into view, so viewers see the real document. Turn off with
+  `design.notice_pictures: false`. The picture is downloaded when the reel is made.
+- Exam updates name exactly what the notice announces ("Cut-off jaari", "DV last chance"), the hook
+  leads with the top update, and the last slide shows a FOLLOW button with the channel handle.
+
 ## Exam-updates reels
 
 When no new job is open, the audience still needs exam news: results, cut-offs, exam dates,

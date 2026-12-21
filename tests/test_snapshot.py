@@ -1,0 +1,60 @@
+import io
+import shutil
+import subprocess
+
+import pytest
+from PIL import Image, ImageDraw
+
+from jobradar import produce, snapshot, updates
+from tests.test_updates import TODAY, load
+
+
+def fake_pdf() -> bytes:
+    page = Image.new("RGB", (850, 1100), "white")
+    ImageDraw.Draw(page).rectangle([40, 40, 810, 160], fill="navy")
+    buf = io.BytesIO()
+    page.save(buf, format="PDF")
+    return buf.getvalue()
+
+
+def test_pdf_top_and_card():
+    top = snapshot.render_pdf_top(fake_pdf(), width=1000, keep=0.4)
+    assert top.width == 1000 and abs(top.height - 1294 * 0.4) < 20
+    card = snapshot.card(top, *produce.NOTICE_BOX)
+    assert card.mode == "RGBA" and card.width <= produce.NOTICE_BOX[0] + 120
+
+
+def test_update_slides_get_their_own_colours_and_room_for_the_notice(tmp_path, monkeypatch):
+    conn = updates.connect(tmp_path / "t.db")
+    load(conn, monkeypatch)
+    data = updates.write_script("Rajasthan", updates.pick(conn, 4, 7, today=TODAY), "hinglish")
+    notice = snapshot.card(snapshot.render_pdf_top(fake_pdf()), *produce.NOTICE_BOX)
+    pos = {}
+    imgs = produce.render_slides(data, {"arch": True}, {1: notice}, pos)
+    assert 1 in pos and 2 not in pos
+    x, y = pos[1]
+    assert 0 <= x and y + notice.height < produce.BOTTOM  # fits above Instagram's caption area
+    # different update types get different backgrounds
+    corners = {imgs[i].getpixel((5, 5)) for i in range(1, len(imgs) - 1)}
+    assert len(corners) > 1
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
+def test_animated_reel_with_notice(tmp_path, monkeypatch):
+    conn = updates.connect(tmp_path / "t.db")
+    load(conn, monkeypatch)
+    data = updates.write_script("Rajasthan", updates.pick(conn, 2, 7, today=TODAY), "hinglish")
+
+    def fake_snapshot(url, out_png, max_w, max_h):
+        snapshot.card(snapshot.render_pdf_top(fake_pdf()), max_w, max_h).save(out_png)
+        return out_png
+
+    monkeypatch.setattr(snapshot, "notice_snapshot", fake_snapshot)
+    video = produce.render_reel(data, tmp_path / "reel", {"arch": True}, voice_provider="none")
+    assert (tmp_path / "reel" / "notice_01.png").exists()
+    probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration",
+                            "-of", "csv=p=0", str(video)], capture_output=True, text=True).stdout
+    assert "video,1080,1920" in probe and "audio" in probe
+    duration = float(probe.strip().splitlines()[-1])
+    expected = sum(produce.slide_durations(2, None, data)) + produce.XFADE
+    assert abs(duration - expected) < 0.5
