@@ -1,0 +1,1 @@
+{"name":"bhartiradar-reel","private":true,"scripts":{"render":"remotion render src/index.js Reel out/reel_raw.mp4","cover":"remotion still src/index.js Reel out/cover.png --frame=75"},"dependencies":{"@fontsource/poppins":"^5.3.1","@remotion/cli":"^4.0.551","react":"^19.3.1","react-dom":"^19.3.1","remotion":"^4.0.551"}}
